@@ -8,7 +8,7 @@ Buku perdana yang tersedia saat ini adalah **Memahami Bahasa C** (*Understanding
 
 ## Arsitektur Halaman
 
-- `/` — **Beranda Platform**: Identitas GudangAnakIT, pencarian materi lintas buku (`Ctrl+K`), banner *Lanjutkan Membaca*, koleksi buku terbit, dan kategori pembelajaran.
+- `/` — **Beranda Platform**: Identitas GudangAnakIT, pencarian materi lintas buku (`Ctrl+K`), banner *Lanjutkan Membaca*, dan koleksi buku aktif.
 - `/library/` — **Katalog Perpustakaan**: Daftar buku berbasis metadata dinamis (`src/data/books.ts`) dengan filter kategori, tingkat kesulitan, dan status publikasi.
 - `/learn/c/` — **Ruang Belajar Memahami Bahasa C**: Peta kurikulum lengkap, progres belajar per buku (`localStorage`), dan akses ke 42 bab di `/learn/c/<slug>/`, glosarium di `/learn/c/glossary/`, serta audit cakupan di `/learn/c/coverage/`.
 - `/bab/<slug>/`, `/glossary/`, `/coverage/` — Rute pengalihan kompatibilitas ke `/learn/c/...`.
@@ -47,9 +47,9 @@ BASE_PATH=/gudanganakit SITE_URL=https://username.github.io npm run build
 
 ## Branding Assets
 
-Lokasi aset identitas disiapkan di `public/branding/` (`logo.svg`, `logo-light.svg`, `logo-dark.svg`, `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `og-image.png`). Aset saat ini berupa *placeholder* wordmark sederhana sebelum aset final diserahkan oleh pemilik proyek.
+Aset identitas berada di `public/branding/`, menggunakan `Logo.webp` (serta `logo-dark.webp` untuk tema gelap) dan `favicon.webp` pada header serta metadata halaman.
 
 ## Lisensi & Atribusi Materi
 
 - Materi narasi bahasa Indonesia, diagram visual, simulator memori/CPU, dan modul praktikum di **GudangAnakIT** disusun secara orisinal.
-- Kurikulum buku **Memahami Bahasa C** mengacu pada peta topik *Beej's Guide to C Programming* (`v1.1.0`, commit `bfcff690122302c532984e0107199e93f4ce38cf`) karya Brian "Beej Jorgensen" Hall; contoh kode sumber C dari buku referensi berstatus *Public Domain*. Lihat [docs/LICENSE_COMPLIANCE.md](./docs/LICENSE_COMPLIANCE.md).
+- Kurikulum buku **Memahami Bahasa C** mengacu pada peta topik *Beej's Guide to C Programming* (`v1.1.0`, commit `bfcff690122302c532984e0107199e93f4ce38cf`) karya Brian "Beej Jorgensen" Hall; contoh kode sumber C dari buku referensi berstatus *Public Domain*.

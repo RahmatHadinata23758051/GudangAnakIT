@@ -14,6 +14,10 @@ playwright/.cache/
 # Upstream reference clone (reproducible from manifest/repo metadata; kept untracked to avoid nested git repo)
 upstream/bgc/
 
+# Internal agent instructions & local planning docs (kept local only, excluded from GitHub)
+AGENTS.md
+docs/
+
 # Temporary scratch files
 docs/tmp_*.txt
 *.log
