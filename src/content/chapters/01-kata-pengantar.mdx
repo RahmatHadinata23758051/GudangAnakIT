@@ -1,0 +1,105 @@
+---
+bookId: "understanding-c"
+chapterId: "ch01"
+chapterNumber: 1
+slug: "01-kata-pengantar"
+title: "Kata Pengantar"
+originalTitle: "Foreword"
+sourceFile: "upstream/bgc/src/bgc_part_0100_boilerplate.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian I: Pengantar & Dasar C"
+prerequisites: ["ch00"]
+learningObjectives:
+  - "Memahami kenapa bahasa C masih menjadi fondasi sistem operasi, embedded, dan keamanan siber hingga hari ini."
+  - "Mengenal alur belajar buku ini: dari model mental memori di Bab 0 hingga pemrograman C modern."
+  - "Mengetahui toolchain kompilasi yang dipakai sepanjang buku (GCC / Clang di Linux & WSL Ubuntu)."
+  - "Memahami status buku sebagai karya orisinal berbahasa Indonesia dengan contoh kode public domain dan referensi silabus Beej."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import CompanionLayer from "@/components/learning/CompanionLayer.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+
+<OpeningQuestion question="Di era bahasa modern seperti Python, Go, dan Rust, kenapa hampir semua kernel sistem operasi, compiler, dan eksploitasi binary masih berputar di sekitar bahasa C?" />
+
+<TextbookLayer sourceRef="ch01-s00" title="Kenapa Masih Belajar C?">
+
+> *"C bukanlah bahasa yang besar, dan ia tidak cocok dilayani oleh buku yang besar."*
+>
+> — Brian W. Kernighan & Dennis M. Ritchie, *The C Programming Language*
+
+Kalau kamu baru pertama kali melihat kode C low-level atau entri kode obfuskasi seperti dari ajang *International Obfuscated C Code Contest*, sintaksnya bisa tampak seperti sandi rahasia yang bikin pusing:
+
+```c
+// Cuplikan gaya IOCCC: sengaja dibuat membingungkan sebagai tantangan lomba,
+// bukan contoh kode C yang sehat untuk dipelajari!
+E((ck?main((z?(stat(M,&t)?P+=a+'{'?0:3:
+execv(M,k),a=G,i=P,y=G&255,
+sprintf(Q,y/'@'-3?A(*L(V(%d+%d)+%d,0)
+```
+
+Kabar baiknya: kode C yang sehat sama sekali tidak seperti itu. Inti bahasa C justru **sangat ringkas dan langsung ke sasaran**. Begitu kamu mengerti bagaimana variabel, memori, dan alamat bekerja bersama, kode C berubah dari deretan simbol aneh menjadi instruksi mesin yang transparan dan mudah ditebak.
+
+C memang lahir puluhan tahun lalu dan jauh lebih minimalis dibanding bahasa modern. Sejak edisi klasik buku *K&R* (1988), standar C berkembang menambahkan banyak fitur pustaka standar, *multithreading*, dan *atomics*—tetapi fondasi intinya tetap kecil. Buku ini dirancang berangkat dari fondasi kecil itu, lalu membangun pemahamanmu lapis demi lapis hingga ke fitur C modern.
+
+</TextbookLayer>
+
+## Untuk Siapa Buku Ini?
+<TextbookLayer sourceRef="ch01-s01" title="Untuk Siapa Buku Ini?">
+
+Buku ini ditulis untuk dua tipe pembaca:
+
+- **Pemula mutlak di bahasa C (atau pemula pemrograman sistem)**: Kamu tidak diasumsikan sudah paham pointer, alamat memori, stack/heap, maupun arsitektur CPU. Jika belum akrab dengan konsep-konsep itu, mulailah dari [Bab 0: Dasar-Dasar Komputer & Memori](/learn/c/00-dasar-komputer/).
+- **Programmer dari bahasa lain (Python, JavaScript, Go, Java, Rust)**: Kamu sudah kenal variabel, loop, dan fungsi, tapi ingin memahami bagaimana kode benar-benar menyentuh memori dan hardware tanpa lapisan *runtime* yang tebal.
+
+Fokus kita bukan sekadar menghafal sintaks, melainkan memahami **alasan di balik perilaku setiap baris kode** di level RAM, register, dan sistem operasi.
+
+</TextbookLayer>
+
+## Cara Menggunakan Buku Ini
+<TextbookLayer sourceRef="ch01-s02" title="Cara Menggunakan Buku Ini">
+
+Materi disusun berurutan dari **Bagian I (Fondasi)** sampai **Bagian V (Konkurensi & Standar C Modern)**:
+
+1. **Baca berurutan di bab-bab awal**: Bab 0 sampai Bab 13 membangun model mental inti C (`variabel`, `fungsi`, `pointer`, `array`, `string`, `struct`, dan `malloc`). Menguasai bagian ini membuat bab lanjutan jauh lebih mudah dicerna.
+2. **Terapkan siklus *Predict -> Observe -> Explain***: Sebelum menjalankan praktikum atau menggeser langkah simulator, tebak dulu keluaran atau perubahan memorinya. Kesalahan tebakan adalah momen belajar paling efektif.
+3. **Gunakan dua lapisan tampilan**: Setiap halaman memisahkan **Materi Inti** (penjelasan konsep dan contoh kode) dengan **Pendamping Interaktif** (simulator memori/CPU, jebakan klasik *under the hood*, lab WSL, dan kuis). Kamu bisa fokus membaca materi inti saja atau membuka mode lengkap lewat tombol mode di bagian atas.
+
+Untuk referensi detail setiap fungsi pustaka standar C di luar tutorial, kamu juga bisa membuka dokumentasi pelengkap seperti [Beej's Guide to C Library Reference](https://beej.us/guide/bgclr/) maupun halaman manual Linux (`man 3 nama_fungsi`) di terminal WSL.
+
+</TextbookLayer>
+
+## Lingkungan Praktik & Compiler
+<TextbookLayer sourceRef="ch01-s03" title="Lingkungan Praktik & Compiler">
+
+Sepanjang buku ini, kita berpegang pada standar resmi **ISO C** (C11, C17, hingga C23), sambil memberi catatan jelas setiap kali ada perilaku yang bergantung pada compiler atau sistem operasi (*implementation-defined* maupun ekstensi POSIX/Linux).
+
+Pilihan compiler sesuai sistem operasi:
+
+- **Linux & WSL Ubuntu (Disarankan)**: Jalankan semuanya langsung memakai `gcc` atau `clang` di terminal (`build-essential`). Ini lingkungan paling mendekati dunia systems programming, debugging GDB, dan keamanan siber.
+- **Windows**: Sangat disarankan menginstal [WSL Ubuntu](https://learn.microsoft.com/en-us/windows/wsl/install) agar mendapat toolchain `gcc`, `gdb`, dan `valgrind` asli Linux. Alternatif lainnya adalah Visual Studio Community (MSVC), meski beberapa fitur C modern seperti VLA dan `<threads.h>` memiliki perilaku berbeda di MSVC.
+- **macOS**: Pasang *Command Line Tools* Xcode (`xcode-select --install`) untuk mendapatkan `clang` (yang juga bisa dipanggil dengan perintah `gcc`).
+
+Semua contoh program C di buku ini sebaiknya dikompilasi dengan menyalakan warning lengkap (`-Wall -Wextra`) agar kesalahan kecil tertangkap lebih awal sebelum berubah menjadi bug runtime.
+
+</TextbookLayer>
+
+## Referensi Kurikulum, Kode Public Domain, & Hak Cipta
+<TextbookLayer sourceRef="ch01-s04" title="Referensi Kurikulum dan Lisensi">
+
+Peta silabus 41 topik utama C dalam buku ini merujuk pada kurikulum terbuka yang dipopulerkan oleh **Brian "Beej Jorgensen" Hall** melalui situs resmi [Beej's Guide to C Programming](https://beej.us/guide/bgc/) (`ch01-s04`, `ch01-s05`, `ch01-s06`, `ch01-s07`).
+
+Untuk kejelasan hak cipta dan kepatuhan lisensi (`ch01-s08`, `ch01-s09`):
+
+- Seluruh narasi penjelasan, analogi, alur pengajaran, diagram SVG, simulator interaktif, dan praktikum WSL di website ini ditulis **100% orisinal dalam bahasa Indonesia**, tidak mendistribusikan ulang terjemahan atau karya turunan dari prosa bahasa Inggris CC BY-NC-ND 3.0 karya Beej.
+- Contoh-contoh kode program C dari repositori referensi diserahkan langsung oleh penulisnya ke **Public Domain** tanpa batasan lisensi apa pun, sehingga bebas dikompilasi, dimodifikasi, dan dipakai belajar.
+- Terima kasih sebesar-besarnya kepada Brian "Beej Jorgensen" Hall, komunitas dokumentasi [cppreference.com](https://en.cppreference.com/), serta para kontributor ekosistem C terbuka yang menjadi rujukan teknis penyusunan materi ini.
+
+</TextbookLayer>
+
+<CompanionLayer title="Siap Masuk ke Kode Pertama?" kind="intuition">
+
+  Kalau compiler GCC di WSL Ubuntu belum dicek atau kamu belum terbiasa dengan konsep bit, byte, biner/hex, dan alamat memori virtual, selesaikan dulu [Bab 0: Dasar-Dasar Komputer & Memori](/learn/c/00-dasar-komputer/). Jika sudah siap, langsung lanjut ke [Bab 2: Halo, Dunia!](/learn/c/02-halo-dunia/) untuk membedah program C pertamamu.
+
+</CompanionLayer>

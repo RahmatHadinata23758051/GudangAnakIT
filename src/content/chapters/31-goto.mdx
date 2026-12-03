@@ -1,0 +1,292 @@
+---
+bookId: "understanding-c"
+chapterId: "ch31"
+chapterNumber: 31
+slug: "31-goto"
+title: "goto"
+originalTitle: "`goto`"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_2600_goto.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch03"]
+learningObjectives:
+  - "Memahami sintaks label dan pernyataan goto beserta cakupan function scope-nya."
+  - "Menerapkan pola goto yang bersih dan idiomatik di C: labeled break/continue, bailing out dari nested loop, dan multi-level resource cleanup."
+  - "Mengenal simulasi Tail Call Optimization (TCO) serta pola retry untuk syscall EINTR dan mutex lock."
+  - "Menghindari bahaya melompati inisialisasi variabel lokal serta larangan keras melompat masuk ke scope VLA."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Pernyataan goto sering dicap 'haram' di buku pemrograman tingkat pemula. Lalu mengapa kode sumber kernel Linux justru memakai lebih dari seratus ribu goto? Kapan goto menjadi solusi paling bersih di C?"
+/>
+
+<TextbookLayer sourceRef="ch31-intro" title="Kapan goto Berbahaya vs Kapan Ia Sangat Bersih">
+
+Pemakaian `goto` secara serampangan memang menghasilkan *spaghetti code* yang mustahil dilacak. Namun berbeda dari bahasa ber-RAII/exception seperti C++ atau Rust, C tidak punya destruktor otomatis maupun `try-finally`. Dalam situasi spesifik seperti memutus loop bersarang dalam atau membersihkan beberapa resource secara bertingkat, `goto` justru menghindari duplikasi kode dan bendera boolean bertumpuk.
+
+<SourceFootnote id="ch31-fn001" label="Alternatif Flag vs goto">
+
+Setiap contoh `goto` di bab ini secara teoretis bisa ditulis ulang memakai variabel flag boolean atau fungsi pembantu tambahan—namun untuk pembersihan error berurutan dan keluar dari loop berlapis tiga, pola `goto` sering kali jauh lebih ringkas dan minim bug.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Cara Kerja Dasar `goto` dan Label
+<TextbookLayer sourceRef="ch31-s01" title="Melompat ke Label di Dalam Fungsi yang Sama">
+
+Label ditulis dengan nama pengenal diikuti titik dua (`:`), dan konvensinya sering diletakkan mepet paling kiri (kolom 0) agar mudah dikenali sebagai titik pendaratan. Saat `goto target;` dijalankan, alur eksekusi langsung melompat maju atau mundur ke `target:`.
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    puts("Satu");
+    goto lompat_tiga;
+    puts("Dua (tidak pernah dijalankan)");
+
+lompat_tiga:
+    puts("Tiga!");
+    return 0;
+}
+```
+
+Ingat aturan scope dari [Bab 13](/learn/c/13-scope/): label adalah satu-satunya entitas di C yang memiliki **function scope**. Kamu bisa melompat dari mana saja ke label di dalam **fungsi yang sama**, tetapi dilarang melompat lintas fungsi!
+
+</TextbookLayer>
+
+## *Labeled `continue`*
+<TextbookLayer sourceRef="ch31-s02" title="Melompat ke Putaran Berikutnya dari Loop Luar">
+
+Di C, `continue` hanya melanjutkan putaran loop terdalam. Kalau kamu sedang berada di loop 3-lapis (`i`, `j`, `k`) dan ingin langsung melompat ke iterasi berikutnya dari loop terluar `i`, letakkan label tepat di akhir tubuh loop `i`:
+
+```c
+for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 3; j++) {
+        for (int k = 0; k < 3; k++) {
+            printf("%d, %d, %d\n", i, j, k);
+            goto continue_i; // Langsung lanjut ke i++
+        }
+    }
+continue_i: ; // Titik koma kosong wajib pra-C23 sebelum kurung tutup '}'!
+}
+```
+
+Perhatikan titik koma kosong `;` sesudah `continue_i:`: pada standar C pra-C23, label wajib menempel pada suatu *statement* (tidak boleh tepat di depan `}` atau deklarasi variabel; aturan ini dilonggarkan di C23).
+
+</TextbookLayer>
+
+## Keluar Darurat (*Bailing Out*) & *Labeled `break`*
+<TextbookLayer sourceRef="ch31-s03 ch31-s04" title="Memutus Beberapa Lapis Loop Bersarang Sekaligus">
+
+Mirip dengan *labeled continue*, `break` biasa cuma keluar satu tingkat loop. Saat menemukan error fatal atau target yang dicari di dalam 3–4 lapis loop bersarang, satu lompatan `goto keluar;` jauh lebih bersih daripada menguji `if (ketemu) break;` di setiap level:
+
+```c
+for (int i = 0; i < 10; i++) {
+    for (int j = 0; j < 10; j++) {
+        if (matriks[i][j] < 0) {
+            goto keluar; // Langsung keluar dari kedua loop sekaligus
+        }
+    }
+}
+keluar:
+puts("Selesai memeriksa matriks.");
+```
+
+</TextbookLayer>
+
+## Pembersihan Bertingkat (*Multi-level Cleanup*)
+<TextbookLayer sourceRef="ch31-s05" title="Pola Standar Industri di Kernel Linux & Sistem C">
+
+Inilah pola `goto` paling penting dan paling disegani di dunia C. Bayangkan fungsi yang membuka 4 resource berurutan—jika langkah ke-3 gagal, hanya resource 1 dan 2 yang boleh dibebaskan, dalam urutan terbalik:
+
+```c
+if (init_system_1() == -1) goto out;
+if (init_system_2() == -1) goto err_1;
+if (init_system_3() == -1) goto err_2;
+if (init_system_4() == -1) goto err_3;
+
+jalankan_logika_utama();
+
+shutdown_system_4();
+err_3: shutdown_system_3();
+err_2: shutdown_system_2();
+err_1: shutdown_system_1();
+out:
+    return status;
+```
+
+Jika langkah 3 gagal, eksekusi melompat ke `err_2`, lalu mengalir ke bawah membersihkan sistem 2 dan sistem 1 secara berurutan tanpa satu baris duplikasi kode cleanup pun!
+
+</TextbookLayer>
+
+## *Tail Call Optimization* Manual
+<TextbookLayer sourceRef="ch31-s06" title="Mengubah Rekursi Ekor Menjadi Loop goto Tanpa Tumpukan Stack">
+
+Fungsi rekursif di mana panggilan dirinya berada persis sebagai langkah terakhir (*tail recursion*) dapat diubah secara manual memakai `goto` agar tidak menumpuk *stack frame* baru meski dikompilasi pada level optimasi `-O0`:
+
+```c
+int factorial_tco(int n, int acc)
+{
+tco:
+    if (n == 0) {
+        return acc;
+    }
+
+    int next_n = n - 1;
+    int next_acc = acc * n;
+    n = next_n;
+    acc = next_acc;
+    goto tco;
+}
+```
+
+Menyiapkan `next_n` dan `next_acc` sebelum menimpa `n` dan `acc` mencegah bug urutan evaluasi seperti `n -= 1; acc *= n;` yang keliru.
+
+</TextbookLayer>
+
+## Mengulang Operasi: Syscall `EINTR` & *Lock Ordering*
+<TextbookLayer sourceRef="ch31-s07" title="Pola retry untuk System Call POSIX yang Terinterupsi">
+
+Di luar standar ISO C murni, pada sistem Unix/Linux *system call* lambat seperti `read()`, `accept()`, atau `waitpid()` bisa berhenti sementara ketika sinyal masuk lalu mengembalikan `-1` dengan `errno == EINTR`. Pola umum penanganannya adalah melompat mundur ke `retry:` (atau menyetel flag `SA_RESTART` pada `sigaction()`):
+
+```c
+retry:
+    bytes = read(fd, buf, sizeof buf);
+    if (bytes == -1 && errno == EINTR) {
+        goto retry;
+    }
+```
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch31-s08" title="Menghindari Deadlock Penguncian Thread dengan goto retry">
+
+Pada pemrograman konkurensi (seperti contoh klasik dari buku *Operating Systems: Three Easy Pieces*), jika sebuah thread harus mengunci `L1` dan `L2` tanpa menimbulkan *deadlock*, thread dapat menguji `pthread_mutex_trylock(L2)`. Jika `L2` sedang dipakai thread lain, lepaskan `L1` lalu `goto retry;` untuk mengulang dengan bersih.
+
+</TextbookLayer>
+
+## Jebakan `goto` pada Inisialisasi Variabel & VLA
+<TextbookLayer sourceRef="ch31-s09" title="Melompati Baris Inisialisasi Variabel Lokal">
+
+Melompati baris `int x = 123;` (atau melompat mundur melewati `}` penutup blok ke dalam blok sebelum `int x = 10;` diinisialisasi) meninggalkan `x` tanpa nilai awal—membuat isinya tak tentu (<BehaviorBadge type="ub" /> *indeterminate* / potensi *undefined behavior*):
+
+```c
+    goto bahaya;
+    {
+        int x = 12345; // Baris pengisian nilai ini terlewati!
+bahaya:
+        printf("%d\n", x); // Peringatan: 'x' is used uninitialized!
+    }
+```
+
+Solusinya: jangan pernah melompati titik deklarasi berinisialisasi; inisialisasikan variabel *sesudah* label atau sebelum lompatan.
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch31-s10" title="Larangan Keras Melompat Masuk ke Scope VLA">
+
+Untuk *Variable-Length Array* (VLA), standar C melarang mutlak `goto` dari luar masuk ke dalam scope di mana `int v[x];` sudah aktif—compiler langsung menolaknya dengan compile error (`jump into scope of identifier with variably modified type`), karena kode penggeser stack frame dinamis pada deklarasi VLA tersebut ikut terlompati!
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Mengapa goto Cleanup Bertingkat Sangat Efisien di Level Assembly & Kernel Linux?"
+  assumptions="x86-64 GCC; instruksi jmp relatif tunggal"
+>
+
+Di level bahasa mesin x86-64, pernyataan `goto cleanup;` dikompilasi menjadi satu instruksi lompatan langsung `jmp .Lcleanup`—tidak perlu menguji variabel flag boolean di tiap level blok dan tidak perlu menduplikasi panggilan `free()` atau `fclose()`. Pola *single-exit cleanup* inilah yang memastikan tidak ada jalur error yang lupa melepas mutex atau membocorkan memori di dalam kernel OS.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch31-cleanup"
+  title="Mempraktikkan Pola Multi-Level Resource Cleanup dengan goto"
+  goal="Menulis fungsi yang mengalokasikan beberapa buffer dinamis dan otomatis membersihkan buffer yang sudah jadi waktu alokasi selanjutnya gagal, tanpa memory leak."
+  filename="uji_goto_cleanup.c"
+  steps={[
+    "Buat berkas uji_goto_cleanup.c di WSL ~/belajar-c.",
+    "Kompilasi pakai -Wall -Wextra -fsanitize=address lalu pastikan AddressSanitizer melaporkan 0 byte leaked."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int process_task(int simulate_fail)
+{
+    int status = -1;
+    char *buf1 = malloc(64);
+    char *buf2 = NULL;
+
+    if (!buf1) goto out;
+    strcpy(buf1, "Tahap 1 OK");
+
+    if (simulate_fail) {
+        puts("Simulasi gagal sebelum alokasi tahap 2!");
+        goto cleanup_buf1;
+    }
+
+    buf2 = malloc(128);
+    if (!buf2) goto cleanup_buf1;
+    strcpy(buf2, "Tahap 2 OK");
+
+    printf("Sukses penuh: %s & %s\\n", buf1, buf2);
+    status = 0;
+
+    free(buf2);
+cleanup_buf1:
+    puts("Membersihkan buf1...");
+    free(buf1);
+out:
+    return status;
+}
+
+int main(void)
+{
+    printf("Uji 1 (gagal): rc=%d\\n", process_task(1));
+    printf("Uji 2 (sukses): rc=%d\\n", process_task(0));
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -g -fsanitize=address uji_goto_cleanup.c -o uji_goto_cleanup"
+  runCommand="./uji_goto_cleanup"
+  predictionPrompt="Di Uji 1 (simulate_fail = 1), apakah free(buf1) tetap terpanggil tanpa memanggil free(buf2)?"
+  expectedOutput={`Simulasi gagal sebelum alokasi tahap 2!
+Membersihkan buf1...
+Uji 1 (gagal): rc=-1
+Sukses penuh: Tahap 1 OK & Tahap 2 OK
+Membersihkan buf1...
+Uji 2 (sukses): rc=0`}
+  explanation="Pola multi-level goto melompat tepat ke label pembersihan yang sesuai dengan resource yang sudah dialokasikan, lalu mengalir berurutan keluar tanpa duplikasi free()."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch31-q1-vla-jump"
+  question={'Apa yang terjadi kalau kamu pakai goto untuk melompati baris int x = 42; masuk ke dalam blok yang langsung memanggil printf("%d", x);?'}
+  options={[
+    {
+      label: "Tetap lolos kompilasi (biasanya ada warning uninitialized), tapi x tidak terisi 42 dan nilainya indeterminate.",
+      feedback: "Benar! Ruang x tetap eksis di scope bloknya, hanya instruksi yang mengisi 42 terlewati. (Berbeda dengan VLA int v[n] yang langsung ditolak compile error.)"
+    },
+    {
+      label: "Compiler otomatis tetap mengisi x dengan 42 sebelum melompat ke label.",
+      feedback: "Salah. goto melangkahi instruksi pengisian nilai awal lokal itu."
+    },
+    {
+      label: "Selalu ditolak sebagai fatal compile error untuk tipe int biasa.",
+      feedback: "Salah. Untuk int biasa masih lolos dengan warning; compile error keras khusus untuk variably modified types seperti VLA."
+    }
+  ]}
+  correctIndex={0}
+/>

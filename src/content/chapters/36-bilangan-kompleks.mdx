@@ -1,0 +1,207 @@
+---
+bookId: "understanding-c"
+chapterId: "ch36"
+chapterNumber: 36
+slug: "36-bilangan-kompleks"
+title: "Bilangan Kompleks"
+originalTitle: "Complex Numbers"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_3100_complex.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch14"]
+learningObjectives:
+  - "Memeriksa dukungan bilangan kompleks standar C (__STDC_NO_COMPLEX__) dan IEC 60559 (__STDC_IEC_559_COMPLEX__)."
+  - "Mendeklarasikan dan membentuk bilangan kompleks dengan float/double/long double complex, konstanta I, dan makro CMPLX()."
+  - "Memecah bagian riil dan imajiner memakai creal() dan cimag() beserta varian f/l."
+  - "Menggunakan operator aritmetika (+, -, *, /), kesetaraan, serta fungsi trigonometri, eksponen, logaritma, dan magnitudo di <complex.h>."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Banyak bahasa modern butuh pustaka luar atau class khusus untuk menghitung √-1 atau mengolah gelombang sinyal FFT. Bagaimana C sudah mendukung bilangan kompleks secara native lewat <complex.h>?"
+/>
+
+<TextbookLayer sourceRef="ch36-intro" title="Dukungan Bilangan Kompleks di Standar C">
+
+Bilangan kompleks berbentuk `a + bi`, di mana `a` adalah **bagian riil**, `b` adalah **bagian imajiner**, dan `i` memenuhi `i² = -1`—sangat sering dipakai pada pemrosesan sinyal (FFT), fisika, grafika fraktal, dan teknik elektro.
+
+<BehaviorBadge type="standard" /> Dukungan bilangan kompleks diwajibkan di C99 dan dijadikan fitur **opsional** sejak C11. Compiler yang tidak mendukungnya mendefinisikan `__STDC_NO_COMPLEX__ == 1`, sedangkan kepatuhan penuh terhadap aritmetika kompleks IEEE-754/IEC 60559 (Annex G) ditandai oleh `__STDC_IEC_559_COMPLEX__ == 1`.
+
+</TextbookLayer>
+
+## Tipe Kompleks dan Konstanta Imajiner
+<TextbookLayer sourceRef="ch36-s01" title="complex, imaginary, dan Makro I di <complex.h>">
+
+Sertakan `#include <complex.h>`. Header ini mendefinisikan makro bersih **`complex`** (alias untuk kata kunci inti `_Complex`) dan **`I`** (konstanta unit imajiner, diarahkan ke `_Imaginary_I` bila didukung atau `_Complex_I`). Jika implementasi menyediakan tipe imajiner murni (jarang diimplementasikan GCC), tersedia pula `imaginary` (`_Imaginary`).
+
+Waspadai satu hal penting: **jangan pernah menamai variabel lokal dengan huruf kapital `I`** jika berkasmu meng-`#include <complex.h>`, karena `I` sudah didefinisikan sebagai makro!
+
+</TextbookLayer>
+
+## Mendeklarasikan dan Mengisi Bilangan Kompleks
+<TextbookLayer sourceRef="ch36-s02" title="Presisi float, double, dan long double complex">
+
+Gabungkan `complex` dengan salah satu tipe floating-point standar (`float`, `double`, `long double`; urutan kata kuncinya bebas) lalu isi nilainya memakai notasi aljabar biasa dengan `I`:
+
+```c
+float complex a = 1.5f + 2.0f * I;
+double complex x = 5.0 + 2.0 * I;  // 5 + 2i
+long double complex z = 3.0L - 4.0L * I;
+```
+
+</TextbookLayer>
+
+## Membentuk, Memecah, dan Mencetak Bilangan Kompleks
+<TextbookLayer sourceRef="ch36-s03" title="CMPLX(), creal(), dan cimag()">
+
+Cara konstruksi paling aman sejak C11 adalah makro **`CMPLX(re, im)`** (serta `CMPLXF()` untuk `float` dan `CMPLXL()` untuk `long double`).
+
+<SourceFootnote id="ch36-fn001" label="Mengapa CMPLX(a, b) Lebih Aman daripada a + b*I?">
+
+Jika `I` diimplementasikan sebagai `_Complex_I` (`0.0 + 1.0i`) dan bukan `_Imaginary_I` murni, ekspresi seperti `INFINITY * I` melakukan perkalian `(INFINITY + 0i) * (0 + 1i)`, yang mengandung `INFINITY * 0.0 == NaN` di bagian riilnya! Makro `CMPLX(re, im)` langsung menempatkan komponen riil dan imajiner tanpa efek samping perkalian, sekaligus mempertahankan `-0.0`, `INFINITY`, dan `NaN` secara utuh.
+
+</SourceFootnote>
+
+Untuk memisahkan kembali komponen riil dan imajinernya (misalnya agar bisa dicetak memakai `printf()`), gunakan **`creal()`** dan **`cimag()`** (tersedia varian `f` untuk `float` dan `l` untuk `long double`):
+
+```c
+double complex x = CMPLX(5.0, 2.0);
+printf("x = %f + %fi\n", creal(x), cimag(x)); // x = 5.000000 + 2.000000i
+```
+
+</TextbookLayer>
+
+## Aritmetika dan Perbandingan
+<TextbookLayer sourceRef="ch36-s04" title="Operator +, -, *, / dan Kesetaraan == / !=">
+
+Operator aritmetika `+`, `-`, `*`, `/` bekerja langsung pada bilangan kompleks sesuai kaidah aljabar kompleks, sedangkan operator perbandingan hanya mendukung **`==` dan `!=`** (operator `<` / `>` tidak terdefinisi untuk bilangan 2-dimensi; tetap waspadai batas pembulatan floating-point saat membandingkan kesamaan persis).
+
+</TextbookLayer>
+
+## Pustaka Matematika Kompleks (`<complex.h>`)
+<TextbookLayer sourceRef="ch36-s05" title="Konvensi Penamaan Varian double, float (f), dan long double (l)">
+
+Seluruh fungsi matematika di bawah menerima dan mengembalikan `double complex` (atau `double` untuk magnitudo/sudut), dan masing-masing memiliki saudara berakhiran **`f`** (`float complex`, mis. `cabsf`) serta **`l`** (`long double complex`, mis. `cabsl`). Jangan lupa menautkan library matematika `-lm` saat mengompilasi di Linux (`gcc ... -lm`)!
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch36-s06" title="Fungsi Trigonometri Kompleks">
+
+| Fungsi | Deskripsi |
+|---|---|
+| `ccos()`, `csin()`, `ctan()` | Kosinus, sinus, tangen kompleks |
+| `cacos()`, `casin()`, `catan()` | Arkus kosinus, sinus, tangen kompleks |
+| `ccosh()`, `csinh()`, `ctanh()` | Fungsi hiperbolik kompleks |
+| `cacosh()`, `casinh()`, `catanh()` | Invers fungsi hiperbolik kompleks |
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch36-s07" title="Fungsi Eksponensial dan Logaritma">
+
+| Fungsi | Deskripsi |
+|---|---|
+| `cexp()` | Eksponensial kompleks berbasis *e* (`e^z`) |
+| `clog()` | Logaritma natural kompleks |
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch36-s08" title="Fungsi Pangkat, Akar, dan Magnitudo">
+
+| Fungsi | Deskripsi |
+|---|---|
+| `cabs()` | Magnitudo / modulus `|a + bi| = √(a² + b²)` |
+| `cpow()` | Perpangkatan kompleks `z1^z2` |
+| `csqrt()` | Akar kuadrat kompleks (mis. `csqrt(-1)` -> `0 + 1i`) |
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch36-s09" title="Fungsi Manipulasi Komponen Kompleks">
+
+| Fungsi | Deskripsi |
+|---|---|
+| `creal()`, `cimag()` | Mengambil bagian riil / imajiner |
+| `CMPLX()` | Membangun bilangan kompleks tanpa efek samping perkalian `I` |
+| `carg()` | Sudut fase (*phase argument*) dalam radian |
+| `conj()` | Konjugat kompleks (`a - bi`) |
+| `cproj()` | Proyeksi ke bola Riemann (*Riemann sphere*) |
+
+<SourceFootnote id="ch36-fn002" label="Penamaan conj()">
+
+Perhatikan bahwa `conj()` satu-satunya fungsi manipulasi kompleks yang tidak memakai awalan huruf `c` ekstra (`cconj`).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Bagaimana double complex Disimpan di Memori & Diproses di ABI x86-64?"
+  assumptions="ISO C17 §6.2.5¶13; Linux x86-64 System V ABI"
+>
+
+Standar ISO C menjamin tata letak memori bilangan kompleks identik persis dengan array 2 elemen tipe riil dasarnya (`double[2]`): elemen `[0]` adalah bagian riil, dan tepat sebelahnya tanpa padding sedikit pun adalah bagian imajiner (`sizeof(double complex) == 16`). Pada Linux x86-64 System V ABI, `double complex` dilewatkan dan dikembalikan lewat dua register SIMD sekaligus: `XMM0` (riil) dan `XMM1` (imajiner)!
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch36-euler"
+  title="Membuktikan Identitas Euler e^(iπ) + 1 ≈ 0 dan Akar Negatif dengan <complex.h>"
+  goal="Membuktikan bahwa double complex disimpan seperti 2 buah double berdempetan serta mencoba cexp() dan csqrt(-1)."
+  filename="uji_complex.c"
+  steps={[
+    "Buat berkas uji_complex.c di WSL ~/belajar-c.",
+    "Kompilasi WAJIB pakai -lm (karena cexp/cabs tinggal di libm) lalu jalankan."
+  ]}
+  starterCode={`#include <complex.h>
+#include <math.h>
+#include <stdio.h>
+
+int main(void)
+{
+    double pi = acos(-1.0);
+    double complex euler = cexp(CMPLX(0.0, pi)) + 1.0;
+    double complex root_neg = csqrt(-9.0 + 0.0 * I);
+
+    printf("sizeof(double complex) = %zu byte\\n", sizeof(double complex));
+    printf("e^(i*pi) + 1 = %.6f + %.6fi (|nilai| = %.2e)\\n",
+           creal(euler), cimag(euler), cabs(euler));
+    printf("sqrt(-9) = %.1f + %.1fi\\n", creal(root_neg), cimag(root_neg));
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_complex.c -o uji_complex -lm"
+  runCommand="./uji_complex"
+  predictionPrompt="Berapa hasil sizeof(double complex) dan berapa output csqrt(-9.0 + 0*I)?"
+  expectedOutput={`sizeof(double complex) = 16 byte
+e^(i*pi) + 1 = 0.000000 + 0.000000i (|nilai| = 1.22e-16)
+sqrt(-9) = 0.0 + 3.0i`}
+  explanation="double complex menyimpan dua double (2 × 8 = 16 byte), dan fungsi di <complex.h> mendukung penuh akar kuadrat angka negatif serta identitas Euler dalam presisi IEEE-754."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch36-q1-cmplx"
+  question="Berapakah ukuran memori sizeof(float complex) pada sistem 64-bit IEEE-754?"
+  options={[
+    {
+      label: "8 byte — sama persis dengan float[2] (4 byte riil + 4 byte imajiner bersebelahan tanpa padding).",
+      feedback: "Benar! Standar C menjamin layout memori T _Complex identik dengan array 2 elemen T[2]."
+    },
+    {
+      label: "16 byte — karena setiap bilangan kompleks selalu pakai double.",
+      feedback: "Salah. float complex memakai dua float (2 × 4 = 8 byte), baru double complex yang memakan 16 byte."
+    },
+    {
+      label: "4 byte — dipadatkan jadi dua float 16-bit.",
+      feedback: "Salah. Masing-masing bagian tetap pakai float penuh 32 bit."
+    }
+  ]}
+  correctIndex={0}
+/>

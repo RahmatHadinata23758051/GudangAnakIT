@@ -1,0 +1,342 @@
+---
+bookId: "understanding-c"
+chapterId: "ch39"
+chapterNumber: 39
+slug: "39-multithreading"
+title: "Multithreading (`<threads.h>`)"
+originalTitle: "Multithreading"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_3400_threads.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch12", "ch23"]
+learningObjectives:
+  - "Membuat thread baru dengan thrd_create(), menunggunya via thrd_join(), atau melepasnya lewat thrd_detach()."
+  - "Mengenali dan mencegah data race baik pada argumen pointer maupun variabel global/static."
+  - "Memisahkan data per-thread memakai thread_local (_Thread_local) dan Thread-Specific Storage (tss_t)."
+  - "Melindungi critical section dengan mutex (mtx_t, mtx_lock, mtx_unlock, mtx_timedlock) dan mengoordinasi antrean dengan condition variable (cnd_wait, cnd_signal, cnd_broadcast)."
+  - "Menjalankan inisialisasi sekali-seumur-hidup yang thread-safe via call_once() dan once_flag."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Jika dua thread sama-sama mengeksekusi counter++ ke variabel global yang sama tanpa pengunci, mengapa hasil akhirnya sering jauh lebih kecil dari 2 × N padahal di C terlihat cuma satu baris?"
+/>
+
+<TextbookLayer sourceRef="ch39-intro" title="Konkurensi Standar C11 di <threads.h>">
+
+Sejak standar C11, C menyediakan API multithreading portabel di `<threads.h>` (serupa secara konseptual dengan POSIX `pthreads`, yang memang menjadi mesin di balik layar glibc Linux). <BehaviorBadge type="standard" /> Dukungan threads bersifat **opsional** (`__STDC_NO_THREADS__ == 1` jika tidak didukung). Di Ubuntu/WSL Linux modern (`glibc 2.34+`), `<threads.h>` sudah langsung tersedia—tambahkan flag `-pthread` saat mengompilasi jika linker meminta pustaka thread.
+
+<SourceFootnote id="ch39-fn001 ch39-fn002" label="Tentang pthreads dan Pilihan Desain">
+
+Di balik layar Linux, `thrd_t` dan `mtx_t` membungkus *POSIX threads* (`pthread`). Untuk proyek skala besar, banyak engineer sistem lebih memilih meminimalkan *shared mutable state* (lebih mengutamakan message passing atau `thread_local`) agar tidak terjebak bug sinkronisasi yang sulit dilacak.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Apa Itu *Thread*?
+<TextbookLayer sourceRef="ch39-s01 ch39-s02" title="Eksekusi Paralel di Dalam Satu Proses">
+
+Secara normal program C berjalan pada satu alur eksekusi (*main thread*). Dengan multithreading, kita memecah pekerjaan ke beberapa jalur eksekusi yang berbagi ruang memori proses yang sama (kode, heap, variabel global), tetapi masing-masing memiliki **call stack** dan register CPU sendiri—sehingga OS scheduler dapat menjalankannya serentak pada banyak core CPU. Setiap thread dapat ditunggu (*join*), dilepas (*detach*), ditidurkan (`thrd_sleep`), atau keluar via `thrd_exit()`.
+
+</TextbookLayer>
+
+## *Data Races* di Pustaka Standar
+<TextbookLayer sourceRef="ch39-s03" title="Fungsi Standard Library yang Tidak Thread-Safe">
+
+Mulai C11, fungsi standard library secara umum diupayakan aman dari *data race* internal—**kecuali** fungsi klasik yang mengembalikan atau menyimpan state di buffer statik internal bersama: **`strtok()`, `asctime()`, `ctime()`, `localtime()`, `gmtime()`, dan `rand()`**! Jangan pernah memanggil fungsi-fungsi tersebut secara bersamaan dari dua thread tanpa pengaman atau tanpa menggantinya ke varian reentrant POSIX (`strtok_r`, `localtime_r`).
+
+<SourceFootnote id="ch39-fn003" label="Aturan ISO C §7.1.4¶5">
+
+Standar menjamin pustaka standar bebas *data race* internal kecuali pada fungsi yang memang secara spesifik didefinisikan menggunakan penyimpanan statik internal tanpa sinkronisasi.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Membuat dan Menunggu *Thread* (`thrd_create` & `thrd_join`)
+<TextbookLayer sourceRef="ch39-s04" title="Siklus Hidup Thread & Jebakan Argumen Loop">
+
+Fungsi titik masuk thread harus ber-signature `int (*)(void *)` (`thrd_start_t`). Induk membuat thread lewat `thrd_create(&t, fn, arg)` lalu wajib menunggunya selesai memakai `thrd_join(t, &res)` (agar resource kernelnya bersih) kecuali thread di-detach.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <threads.h>
+
+int worker(void *arg)
+{
+    int id = *(int *)arg;
+    free(arg); // Salin nilainya dulu, lalu bebaskan ruang titipan dari induk
+    printf("Thread #%d bekerja\n", id);
+    return id * 10;
+}
+
+int main(void)
+{
+    thrd_t t[3];
+    for (int i = 0; i < 3; i++) {
+        // JANGAN kirim &i bersama! Beri alokasi/slot terpisah per thread
+        int *arg = malloc(sizeof *arg);
+        *arg = i;
+        thrd_create(&t[i], worker, arg);
+    }
+
+    for (int i = 0; i < 3; i++) {
+        int res = 0;
+        thrd_join(t[i], &res);
+        printf("Selesai -> return = %d\n", res);
+    }
+    return 0;
+}
+```
+
+<BehaviorBadge type="ub" /> Mengirim alamat `&i` milik variabel loop `for` ke semua thread menimbulkan **data race**: thread induk bisa menaikkan `i` menjadi `1`, `2`, bahkan `3` sebelum thread anak pertama sempat membaca `*(int *)arg`! Selalu berikan slot array terpisah atau blok `malloc()` terpisah per thread.
+
+<SourceFootnote id="ch39-fn004" label="Kewajiban Join atau Detach">
+
+Thread yang selesai berjalan namun belum di-`thrd_join()` atau `thrd_detach()` tetap menahan slot deskriptor dan memori status keluarnya sampai proses berakhir.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Melepaskan *Thread* (`thrd_detach`)
+<TextbookLayer sourceRef="ch39-s05" title="Mode Fire-and-Forget">
+
+Jika kamu tidak butuh nilai balik dan tidak ingin menunggunya, panggil `thrd_detach(t);`: OS otomatis membersihkan resource thread saat fungsinya selesai. Namun ingat: begitu `main()` kembali (`return`), seluruh proses dan semua *detached thread* yang tersisa ikut dimatikan! Selain itu, tipe `thrd_t` bersifat *opaque*—untuk membandingkan dua ID thread gunakan `thrd_equal(t1, t2)`, jangan membandingkan langsung atau mencetaknya dengan `%lu`.
+
+</TextbookLayer>
+
+## Data Privat per Thread
+<TextbookLayer sourceRef="ch39-s06" title="Mengapa Variabel static Bersama Memicu Race Condition">
+
+Variabel lokal di stack bersifat privat per thread, sedangkan variabel global dan `static` dibagi rata ke semua thread. Mengakses dan memodifikasi variabel `static` tanpa sinkronisasi (misal thread 1 membaca lalu kena giliran scheduler saat `printf()`, sementara thread 0 menyela dan menaikkan nilai tersebut) adalah *data race* (<BehaviorBadge type="ub" /> *undefined behavior*).
+
+<SourceFootnote id="ch39-fn005" label="Pindah Konteks saat I/O">
+
+Pemanggilan system call seperti `printf()` sangat sering menjadi titik perpindahan jatah CPU oleh scheduler OS ke thread lain.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### `_Thread_local` / `thread_local`
+<TextbookLayer sourceRef="ch39-s07" title="Membuat Salinan Statik Terpisah untuk Tiap Thread">
+
+Menambahkan **`_Thread_local`** (atau makro **`thread_local`** di `<threads.h>`, keyword resmi mulai C23) membuat setiap thread otomatis memperoleh instans privatnya sendiri. Jika ditempatkan di dalam fungsi (*block scope*), ia wajib dipasangkan dengan `static` atau `extern`: `thread_local static int counter = 10;`.
+
+</TextbookLayer>
+
+### *Thread-Specific Storage* (`tss_t`)
+<TextbookLayer sourceRef="ch39-s08" title="Slot Data Dinamis per Thread dengan Destruktor Otomatis">
+
+Jika butuh membuat slot per-thread secara dinamis **dengan fungsi pembersih otomatis (*destructor*)** saat setiap thread selesai (misalnya memanggil `free()` otomatis pada buffer `malloc()` milik thread itu), gunakan **`tss_create(&key, free)`**, `tss_set(key, ptr)`, `tss_get(key)`, dan `tss_delete(key)` sesudah semua thread di-join.
+
+</TextbookLayer>
+
+## Mengamankan *Critical Section* dengan *Mutex* (`mtx_t`)
+<TextbookLayer sourceRef="ch39-s09" title="Mutual Exclusion: Hanya Satu Thread pada Satu Saat">
+
+Ketika banyak thread memang harus membaca dan mengubah data bersama secara aman, kunci bagian kode tersebut (*critical section*) dengan **mutex**:
+
+1. Siapkan sebelum thread diluncurkan: `mtx_init(&mtx, mtx_plain);`
+2. Kunci sebelum masuk dan buka tepat setelah keluar: `mtx_lock(&mtx); ... mtx_unlock(&mtx);`
+3. Hancurkan setelah seluruh thread selesai di-join: `mtx_destroy(&mtx);`
+
+Jika mutex sedang dipegang thread lain, thread yang memanggil `mtx_lock()` ditidurkan oleh kernel OS tanpa membakar CPU sampai kunci dilepas.
+
+<SourceFootnote id="ch39-fn006 ch39-fn007" label="Cara Kerja Sleep Mutex di OS">
+
+Thread yang terblokir pada `mtx_lock()` masuk ke antrean tunggu di kernel (seperti `futex` di Linux) dan tidak memakai siklus CPU sampai pemilik kunci memanggil `mtx_unlock()`.
+
+</SourceFootnote>
+
+**Aturan anti-deadlock multi-mutex**: bila sebuah thread harus mengunci dua mutex (A lalu B), **semua thread wajib menguncinya dalam urutan yang sama persis** (selalu A lalu B, bukan A-B di satu thread dan B-A di thread lain!).
+
+</TextbookLayer>
+
+### Mode Mutex dan *Timed Lock*
+<TextbookLayer sourceRef="ch39-s10" title="mtx_plain, mtx_timed, mtx_recursive, dan mtx_trylock">
+
+| Mode `mtx_init()` | Perilaku |
+|---|---|
+| `mtx_plain` | Mutex standar non-rekursif tanpa timeout |
+| `mtx_timed` | Mendukung `mtx_timedlock(&mtx, &abs_utc_timeout)` (mengembalikan `thrd_timedout` bila tenggat habis) |
+| `mtx_plain \| mtx_recursive` | Thread yang sama boleh mengunci ulang berkali-kali (wajib unlock sejumlah yang sama) |
+| `mtx_timed \| mtx_recursive` | Gabungan rekursif dan ber-timeout |
+
+Untuk menguji kunci tanpa menunggu sama sekali, gunakan `mtx_trylock(&mtx)` yang langsung mengembalikan `thrd_busy` bila kunci sedang dipakai.
+
+<SourceFootnote id="ch39-fn008" label="Tenggat Waktu Absolut pada mtx_timedlock">
+
+Parameter `struct timespec` untuk `mtx_timedlock()` maupun `cnd_timedwait()` selalu berupa **jam UTC absolut di masa depan** (diambil lewat `timespec_get(&ts, TIME_UTC)` lalu ditambah durasinya), bukan durasi relatif!
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Sinkronisasi Kejadian dengan *Condition Variable* (`cnd_t`)
+<TextbookLayer sourceRef="ch39-s11" title="Pola Producer-Consumer Tanpa Busy-Waiting">
+
+Alih-alih membakar 100% CPU lewat loop `while (!siap) {}`, gunakan **`cnd_t`** (`cnd_init`, `cnd_wait`, `cnd_signal`, `cnd_destroy`) berpasangan dengan sebuah mutex:
+
+```c
+// Sisi Consumer (pekerja):
+mtx_lock(&mtx);
+while (!data_siap) {           // WAJIB while, JANGAN if!
+    cnd_wait(&cnd, &mtx);      // Atomik: melepas mtx & tidur; saat bangun mengunci ulang mtx!
+}
+proses_data();
+mtx_unlock(&mtx);
+
+// Sisi Producer (pengisi):
+mtx_lock(&mtx);
+siapkan_data();
+data_siap = 1;
+cnd_signal(&cnd);              // Bangunkan satu pekerja (mtx tetap dibuka di bawah)
+mtx_unlock(&mtx);
+```
+
+Mengapa kondisi pada `cnd_wait()` **harus memakai loop `while` dan bukan `if`**? Karena adanya **spurious wakeup** (OS dapat sesekali membangunkan thread yang tidur tanpa `cnd_signal()`, atau thread pekerja lain sudah keburu memproses datanya lebih dulu sebelum mutex sempat dikunci ulang!).
+
+<SourceFootnote id="ch39-fn009 ch39-fn010" label="Alasan Spurious Wakeup">
+
+Di sistem multiprosesor dan implementasi futex POSIX, sinyal OS atau race antar thread yang bangun dapat membuat `cnd_wait()` kembali meski kondisinya belum/tidak lagi terpenuhi—loop `while` membuat worker mengecek ulang dengan aman.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### `cnd_timedwait()` dan `cnd_broadcast()`
+<TextbookLayer sourceRef="ch39-s12 ch39-s13" title="Menunggu dengan Batas Waktu dan Membangunkan Semua Thread">
+
+- **`cnd_timedwait(&cnd, &mtx, &abs_utc_ts)`**: sama seperti `cnd_wait`, namun bangun mengembalikan `thrd_timedout` bila tenggat UTC absolut terlewati.
+- **`cnd_broadcast(&cnd)`**: membangunkan **seluruh** thread yang sedang tidur menunggu di `cnd` (berguna misalnya saat mengirim sinyal *shutdown* ke seluruh pool pekerja), berbeda dari `cnd_signal()` yang cukup membangunkan satu thread.
+
+</TextbookLayer>
+
+## Eksekusi Tunggal Thread-Safe (`call_once`)
+<TextbookLayer sourceRef="ch39-s14" title="Inisialisasi Satu Kali dengan once_flag">
+
+Untuk menjamin fungsi setup global (seperti menginisialisasi tabel atau mutex global) dipanggil **tepat satu kali** meskipun puluhan thread menabraknya bersamaan, gunakan `once_flag` dan `call_once()`:
+
+```c
+static once_flag init_flag = ONCE_FLAG_INIT;
+
+void inisialisasi_global(void) { /* hanya jalan 1x */ }
+
+int worker(void *arg)
+{
+    (void)arg;
+    call_once(&init_flag, inisialisasi_global);
+    // Thread pemanggil lain otomatis menunggu hingga inisialisasi_global() selesai!
+    return 0;
+}
+```
+
+<SourceFootnote id="ch39-fn011" label="Jaminan Sinkronisasi call_once">
+
+Standar C menjamin panggilan `call_once()` lain yang datang bersamaan tidak akan melanjutkan eksekusi sebelum thread pemenang pertama benar-benar selesai menjalankan fungsi inisialisasi tersebut.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Apa yang Sebenarnya Terjadi di CPU Saat counter++ Tanpa Mutex?"
+  assumptions="x86-64 Assembly (Read-Modify-Write race condition)"
+>
+
+Sebaris kode `counter++` di C bukan satu operasi atomik di hardware! CPU memecahnya menjadi tiga langkah: (1) **Load** nilai `counter` dari RAM ke register, (2) **Add 1** di ALU, lalu (3) **Store** hasilnya ke RAM. Jika Thread A dan Thread B sama-sama membaca `100` sebelum salah satunya sempat menulis balik, keduanya menulis `101`—satu hitungan lenyap (*lost update*)! Mutex memaksa ketiga langkah ini dijalankan eksklusif oleh satu thread pada satu saat.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch39-threads-mutex"
+  title="Mengamati Lost Update Race Condition vs Perlindungan mtx_lock() di WSL"
+  goal="Menjalankan 4 thread paralel yang masing-masing menaikkan counter 100.000 kali: melihat racy_counter meleset tanpa mutex, sementara safe_counter selalu pas 400.000 berkat mtx_lock()."
+  filename="uji_threads.c"
+  steps={[
+    "Buat berkas uji_threads.c di WSL ~/belajar-c.",
+    "Kompilasi pakai -pthread -O2 lalu jalankan; bandingkan racy_counter vs safe_counter."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <threads.h>
+
+#define NTHREADS 4
+#define ITERS    100000
+
+static long racy_counter = 0;
+static long safe_counter = 0;
+static mtx_t lock;
+
+static int worker(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < ITERS; i++) {
+        racy_counter++;  /* DATA RACE! Hanya demonstrasi bug */
+
+        mtx_lock(&lock);
+        safe_counter++;  /* Dilindungi mutex */
+        mtx_unlock(&lock);
+    }
+    return 0;
+}
+
+int main(void)
+{
+    mtx_init(&lock, mtx_plain);
+    thrd_t t[NTHREADS];
+
+    for (int i = 0; i < NTHREADS; i++) {
+        thrd_create(&t[i], worker, NULL);
+    }
+    for (int i = 0; i < NTHREADS; i++) {
+        thrd_join(t[i], NULL);
+    }
+
+    printf("Target seharusnya : %ld\\n", (long)NTHREADS * ITERS);
+    printf("racy_counter      : %ld (sering meleset akibat race!)\\n", racy_counter);
+    printf("safe_counter      : %ld (selalu tepat!)\\n", safe_counter);
+    mtx_destroy(&lock);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -O2 -pthread uji_threads.c -o uji_threads"
+  runCommand="./uji_threads"
+  predictionPrompt="Mengapa safe_counter selalu tepat 400000 sedangkan racy_counter hampir selalu meleset di bawah 400000?"
+  expectedOutput={`Target seharusnya : 400000
+racy_counter      : (angka berubah-ubah < 400000)
+safe_counter      : 400000 (selalu tepat!)`}
+  explanation="Di racy_counter++, 4 thread saling menimpa proses load-add-store (undefined behavior / data race). Sebaliknya mtx_lock/mtx_unlock menjaga critical section tetap eksklusif."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch39-q1-cnd-while"
+  question="Mengapa panggilan cnd_wait(&cond, &mtx) di thread konsumen WAJIB dibungkus loop while (!data_ready) dan bukan if (!data_ready)?"
+  options={[
+    {
+      label: "Karena adanya spurious wakeup (thread bisa terbangun tanpa sinyal, atau data sudah keburu diambil thread lain sebelum mutex sempat dikunci ulang).",
+      feedback: "Benar! Mengecek ulang syarat di dalam while menjamin thread kembali tidur kalau kondisi sebenarnya belum terpenuhi."
+    },
+    {
+      label: "Karena cnd_wait() selalu gagal pada panggilan pertamanya.",
+      feedback: "Salah. cnd_wait() langsung tidur menunggu, tapi pengecekan ulang via while wajib untuk menangkal spurious wakeup."
+    },
+    {
+      label: "Karena cnd_wait() tidak mengunci ulang mutex setelah bangun.",
+      feedback: "Salah. cnd_wait() justru otomatis melepas mutex waktu mulai tidur dan menguncinya kembali sebelum return."
+    }
+  ]}
+  correctIndex={0}
+/>

@@ -1,0 +1,167 @@
+---
+bookId: "understanding-c"
+chapterId: "ch37"
+chapterNumber: 37
+slug: "37-fixed-width-integers"
+title: "Tipe Integer Lebar Tetap (`<stdint.h>` & `<inttypes.h>`)"
+originalTitle: "Fixed Width Integer Types"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_3200_fixedint.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch14", "ch24"]
+learningObjectives:
+  - "Membedakan tiga keluarga tipe integer <stdint.h>: exact-width (intN_t), minimum-width (int_leastN_t), dan fastest-minimum (int_fastN_t)."
+  - "Menggunakan intmax_t / uintmax_t serta makro literal konstanta INTn_C() / UINTn_C()."
+  - "Membaca batas nilai tiap tipe melalui INTn_MIN, INTn_MAX, dan UINTn_MAX."
+  - "Mencetak dan memindai tipe lebar tetap secara portabel dengan makro PRIdN / PRIuN / SCNdN dari <inttypes.h>."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Tipe long di Ubuntu Linux berukuran 64 bit (8 byte), sedangkan di Windows 64-bit cuma 32 bit (4 byte)! Kalau kamu menulis parser format biner atau header paket jaringan, bagaimana menjamin satu field selalu tepat 32 bit dan mencetaknya tanpa warning compiler lintas OS?"
+/>
+
+<TextbookLayer sourceRef="ch37-intro" title="Mengapa <stdint.h> Sangat Krusial di Pemrograman Sistem">
+
+Ukuran tipe klasik (`short`, `int`, `long`) bersifat *implementation-defined* antar OS dan arsitektur CPU. Ketika menyusun protokol jaringan, struktur berkas ELF, atau register perangkat keras yang menuntut ukuran bit pasti, kita tidak boleh menebak—kita memakai tipe integer lebar tetap di **`<stdint.h>`** beserta makro format portabel di **`<inttypes.h>`**.
+
+</TextbookLayer>
+
+## Tiga Keluarga Tipe di `<stdint.h>`
+<TextbookLayer sourceRef="ch37-s01" title="Exact (intN_t), Minimum (int_leastN_t), dan Fastest (int_fastN_t)">
+
+Untuk lebar `N` = `8`, `16`, `32`, atau `64` (dan tambahkan awalan `u` untuk versi *unsigned*, mis. `uint32_t`):
+
+1. **`intN_t` / `uintN_t`** (*exact-width*): dijamin lebarnya **tepat N bit** tanpa bit padding dan menggunakan *two's complement* (di semua CPU modern x86/ARM/RISC-V selalu tersedia; secara standar bersyarat jika arsitektur tidak memiliki lebar pas seperti mesin 9-bit).
+2. **`int_leastN_t` / `uint_leastN_t`** (*minimum-width*): wajib ada di semua platform C99+; memilih tipe terkecil yang sanggup menampung minimal N bit.
+3. **`int_fastN_t` / `uint_fastN_t`** (*fastest minimum-width*): wajib ada di semua platform C99+; memilih tipe minimal N bit yang paling cepat diproses oleh CPU target.
+
+<SourceFootnote id="ch37-fn001" label="Mengapa int_fast8_t Bisa Lebih Lebar dari 8 Bit?">
+
+Beberapa arsitektur CPU 64-bit mengolah operasi 32-bit atau 64-bit lebih cepat tanpa instruksi tambahan dibanding register 8/16-bit, sehingga `int_fast16_t` di Linux x86-64 sering dipilih sebagai tipe 64-bit (`long`) demi kecepatan!
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Tipe Integer Lebar Maksimum (`intmax_t` & `uintmax_t`)
+<TextbookLayer sourceRef="ch37-s02" title="Menampung Integer Terbesar di Sistem">
+
+`<stdint.h>` menyediakan **`intmax_t`** dan **`uintmax_t`** sebagai tipe integer signed/unsigned terbesar yang didukung penuh implementasi (pada x86-64 umumnya 64 bit)—cukup lebar untuk menampung tipe integer standar apa pun.
+
+</TextbookLayer>
+
+## Konstanta Literal Lebar Tetap (`INTn_C` & `UINTn_C`)
+<TextbookLayer sourceRef="ch37-s03" title="Memberi Sufiks Literal Secara Portabel">
+
+Alih-alih menebak apakah literal perlu akhiran `UL` atau `ULL`, bungkus literal konstanta dengan `INTn_C(x)`, `UINTn_C(x)`, `INTMAX_C(x)`, atau `UINTMAX_C(x)` (hanya menerima literal konstanta, bukan variabel runtime):
+
+```c
+uint16_t x = UINT16_C(12);
+intmax_t y = INTMAX_C(3490);
+```
+
+</TextbookLayer>
+
+## Batas Rentang di `<stdint.h>`
+<TextbookLayer sourceRef="ch37-s04" title="INTn_MIN, INTn_MAX, dan UINTn_MAX">
+
+Untuk setiap ukuran (`8`, `16`, `32`, `64`), tersedia makro batas lengkap: `INT8_MIN`, `INT8_MAX`, `UINT8_MAX`, dst., termasuk varian `INT_LEASTn_MIN/MAX`, `INT_FASTn_MIN/MAX`, dan `INTMAX_MIN/MAX`/`UINTMAX_MAX`. (Nilai minimum unsigned selalu `0`, jadi tidak ada `UINTn_MIN`.)
+
+</TextbookLayer>
+
+## Format Specifier Portabel di `<inttypes.h>` (`PRIdN`, `PRIuN`, `SCNdN`)
+<TextbookLayer sourceRef="ch37-s05" title="Mencetak dan Membaca Tipe <stdint.h> Bebas Warning Lintas OS">
+
+Masalah klasik lintas OS: di Linux x86-64 (LP64) `uint64_t` adalah `unsigned long` (`%lu`), sedangkan di Windows 64-bit (LLP64) `uint64_t` adalah `unsigned long long` (`%llu`)! Jika menulis `%llu` secara langsung, Linux GCC memunculkan warning `-Wformat`.
+
+Solusinya adalah menyertakan **`<inttypes.h>`** dan menggabungkan string format menggunakan makro `PRI...` (untuk `printf`) atau `SCN...` (untuk `scanf`), yang mekar menjadi literal string specifier tepat sesuai OS target:
+
+```c
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+
+int main(void)
+{
+    uint64_t total = UINT64_C(18446744073709551615);
+    int_least16_t port = 8080;
+
+    // Dua string literal bersebelahan otomatis digabung oleh compiler!
+    printf("Port = %" PRIdLEAST16 ", Total = %" PRIu64 " (hex: 0x%" PRIX64 ")\n",
+           port, total, total);
+    return 0;
+}
+```
+
+Pola lengkapnya: ganti huruf `n` dengan `8`, `16`, `32`, `64` (serta varian `LEASTn`, `FASTn`, `MAX`) untuk `d`/`i` (signed), `u` (unsigned desimal), `o` (oktal), dan `x`/`X` (hex)—berlaku baik untuk awalan `PRI` maupun `SCN`.
+
+<CommonMistake title="Jebakan Klasik: Memakai %llu untuk uint64_t di Linux x86-64">
+
+Jangan pernah men-hardcode `%llu` atau `%ld` untuk mencetak `uint64_t` atau `int64_t`. Selalu tulis `"%" PRIu64` dan `"%" PRId64` dari `<inttypes.h>` supaya otomatis berubah menjadi `"lu"` di Linux x86-64 dan `"llu"` di Windows 64-bit tanpa satu peringatan `-Wformat` pun.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch37-stdint"
+  title="Mengintip Ekspansi Makro PRIu64 & Ukuran uint_fast8_t di Linux x86-64"
+  goal="Membuktikan cara <inttypes.h> mekar menjadi format string PRIu64 dan melihat ukuran tipe exact vs fast di arsitektur WSL kamu."
+  filename="uji_fixedint.c"
+  steps={[
+    "Buat berkas uji_fixedint.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan, lalu jalankan juga gcc -E uji_fixedint.c | grep printf untuk melihat langsung hasil ekspansi PRIu64."
+  ]}
+  starterCode={`#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+
+int main(void)
+{
+    uint64_t big = UINT64_C(18446744073709551615);
+    int_fast8_t fast8 = 42;
+
+    printf("sizeof(uint8_t) = %zu, sizeof(uint_fast8_t) = %zu\\n",
+           sizeof(uint8_t), sizeof(fast8));
+    printf("UINT64_MAX via PRIu64 = %" PRIu64 " (hex: 0x%" PRIX64 ")\\n", big, big);
+    printf("INT32_MIN = %" PRId32 ", INT32_MAX = %" PRId32 "\\n", INT32_MIN, INT32_MAX);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_fixedint.c -o uji_fixedint"
+  runCommand="./uji_fixedint"
+  predictionPrompt="Di Ubuntu Linux x86-64, berapa nilai sizeof(int_fast8_t) (1 atau 8) dan jadi teks apa PRIu64 setelah diproses preprocessor?"
+  expectedOutput={`sizeof(uint8_t) = 1, sizeof(uint_fast8_t) = 1
+UINT64_MAX via PRIu64 = 18446744073709551615 (hex: 0xFFFFFFFFFFFFFFFF)
+INT32_MIN = -2147483648, INT32_MAX = 2147483647`}
+  explanation={'Di glibc x86-64, int_fast8_t memakai 1 byte (sementara int_fast16_t..64_t memakai 8 byte!), dan PRIu64 otomatis mekar menjadi "lu" tanpa memicu warning -Wformat.'}
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch37-q1-pri"
+  question={'Bagaimana cara portabel mencetak variabel uint32_t x = 0xCAFEBABE; dalam heksadesimal huruf kapital pakai <inttypes.h>?'}
+  options={[
+    {
+      label: 'printf("0x%" PRIX32 "\\n", x);',
+      feedback: "Benar! PRIX32 (X kapital) mekar menjadi string specifier heksadesimal huruf besar yang pas buat uint32_t."
+    },
+    {
+      label: 'printf("0x%PRIX32\\n", x);',
+      feedback: "Salah. Makro harus ditaruh di luar tanda petik string supaya preprocessor bisa mengekspansinya jadi string literal yang digabung compiler."
+    },
+    {
+      label: 'printf("0x%" PRId32 "\\n", x);',
+      feedback: "Salah. PRId32 itu untuk desimal bertanda int32_t, bukan uint32_t heksadesimal kapital."
+    }
+  ]}
+  correctIndex={0}
+/>

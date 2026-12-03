@@ -1,0 +1,239 @@
+---
+bookId: "understanding-c"
+chapterId: "ch25"
+chapterNumber: 25
+slug: "25-fungsi-variadic"
+title: "Fungsi Variadic"
+originalTitle: "Variadic Functions"
+part: "Bagian IV: Pointer Lanjutan, Bit & Teks"
+sourceFile: "upstream/bgc/src/bgc_part_2100_variadic.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch04", "ch23"]
+learningObjectives:
+  - "Mendeklarasikan fungsi variadic memakai elipsis (...) sesudah minimal satu parameter bernama."
+  - "Menggunakan va_list beserta va_start, va_arg, va_copy, dan va_end dari <stdarg.h>."
+  - "Membangun fungsi wrapper seperti logger kustom memakai vprintf(), vfprintf(), dan vsnprintf()."
+  - "Menghindari jebakan default argument promotions dan scope makro va_start/va_end."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Bagaimana printf() bisa menerima 1 argumen ('Halo'), 2 argumen ('%d', x), atau 10 argumen sekaligus tanpa fitur function overloading seperti di C++, dan dari mana ia tahu tipe tiap argumennya?"
+/>
+
+<TextbookLayer sourceRef="ch25-intro" title="Fungsi dengan Jumlah Argumen Dinamis">
+
+Fungsi biasa di C memiliki jumlah dan tipe parameter yang kaku: memanggil `add(int x, int y)` dengan 1 atau 3 argumen langsung ditolak compiler. Sebaliknya, **fungsi variadic** mampu menerima jumlah argumen tak terbatas dengan tipe data yang bisa berbeda-beda, seperti yang setiap hari kamu pakai lewat `printf()`.
+
+</TextbookLayer>
+
+## Elipsis (`...`) pada Signature Fungsi
+<TextbookLayer sourceRef="ch25-s01" title="Sintaks Parameter Variadic">
+
+Untuk membuat fungsi variadic, cantumkan parameter wajib seperti biasa di depan, lalu akhiri daftar parameter dengan elipsis tiga titik **`...`**:
+
+```c
+int jumlahkan(int count, ...);
+```
+
+Pada standar C pra-C23 (termasuk C11 dan C17), fungsi variadic **wajib memiliki minimal satu parameter bernama** sebelum `...` (misalnya `format` di `printf(const char *format, ...)` atau `count` di atas). Mulai C23 <BehaviorBadge type="iso" />, fungsi seperti `void f(...)` tanpa parameter bernama mulai diizinkan.
+
+</TextbookLayer>
+
+## Mengambil Argumen Tambahan dengan `<stdarg.h>`
+<TextbookLayer sourceRef="ch25-s02" title="Siklus va_start, va_arg, dan va_end">
+
+Seluruh mekanisme pembacaan argumen variadic berada di header `<stdarg.h>` dan memakai sebuah variabel pelacak bertipe `va_list` (*variable argument list*):
+
+1. **`va_start(va, parameter_terakhir)`**: menginisialisasi `va` agar menunjuk tepat ke argumen pertama setelah parameter bernama terakhir (sebelum `...`).
+2. **`va_arg(va, tipe)`**: mengambil argumen berikutnya sesuai tipe yang kamu sebutkan sekaligus memajukan posisi `va`. (Sintaks makro/built-in inilah yang membuat `va_arg` bisa menerima nama tipe mentah seperti `int` atau `double` sebagai argumen!)
+3. **`va_end(va)`**: membersihkan `va_list` setelah selesai.
+
+Hal terpenting yang wajib kamu pahami: **C tidak menyertakan informasi jumlah maupun tipe argumen di belakang `...` secara otomatis.** Pemanggil dan fungsi harus punya kesepakatan: misalnya lewat angka `count` di argumen pertama, penanda sentinel `NULL` di akhir, atau format string berisi `%d`/`%f` seperti `printf()`:
+
+```c
+#include <stdarg.h>
+#include <stdio.h>
+
+int add(int count, ...)
+{
+    int total = 0;
+    va_list va;
+
+    va_start(va, count); // Mulai membaca tepat setelah parameter 'count'
+
+    for (int i = 0; i < count; i++) {
+        total += va_arg(va, int); // Tarik 1 argumen bertipe int
+    }
+
+    va_end(va); // Wajib ditutup sebelum return
+    return total;
+}
+
+int main(void)
+{
+    printf("%d\n", add(4, 6, 2, -4, 17)); // 21
+    printf("%d\n", add(2, 22, 44));       // 66
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+## Cara Kerja `va_list` dan `va_copy()`
+<TextbookLayer sourceRef="ch25-s03" title="Tipe Opaque va_list dan Penyalinan State">
+
+Tipe `va_list` bersifat **opaque** (tertutup): kita tidak boleh membaca atau menebak isi field internalnya karena sangat bergantung pada arsitektur CPU dan konvensi pemanggilan ABI.
+
+<SourceFootnote id="ch25-fn001" label="Kenapa Tidak Boleh Mengutak-atik Isi va_list?">
+
+Implementasi `va_list` berbeda total antara CPU 32-bit x86 (sekadar pointer stack) dan 64-bit x86-64/ARM64 (struktur pelacak banyak register).
+
+</SourceFootnote>
+
+<SourceFootnote id="ch25-fn002" label="Alasan Historis Wajib Parameter Bernama Pra-C23">
+
+Di compiler lama, makro `va_start(va, last)` memanfaatkan alamat `&last` pada stack untuk menemukan posisi argumen variadic sesudahnya—sehingga wajib ada minimal satu parameter bernama sebelum C23 memperkenalkan mekanisme compiler built-in tanpa parameter bernama.
+
+</SourceFootnote>
+
+Tanggung jawab pencocokan tipe di `va_arg()` 100% ada di programmer: salah membaca `int` sebagai `char *` memicu <BehaviorBadge type="ub" /> *undefined behavior*. Selain itu, standar C <BehaviorBadge type="standard" /> mewajibkan `va_end(va)` dipanggil di fungsi yang sama sebelum `return` atau sebelum `va_start`/`va_copy` dipanggil ulang.
+
+Jika suatu fungsi perlu melintasi daftar argumen **dua kali** (misalnya sekali untuk menghitung ukuran buffer, kedua kalinya untuk memformat teksnya), jangan menyalin dengan operator `va2 = va1;`—gunakan **`va_copy(dest, src)`** dan tutup masing-masing dengan `va_end()`.
+
+<UnderTheHood
+  title="Bagaimana System V x86-64 ABI Mengemas va_list Padahal Argumen Dikirim lewat Register?"
+  assumptions="Linux x86-64 System V ABI; GCC/Clang"
+>
+
+Pada **x86-64 Linux**, 6 argumen integer/pointer pertama dikirim lewat register CPU (`RDI, RSI, RDX, RCX, R8, R9`) dan 8 argumen floating-point melalui register SIMD (`XMM0–XMM7`), sisanya baru ditaruh di stack. Oleh karena itu, ketika GCC mengompilasi fungsi variadic, prolog fungsi langsung menyimpan isi register-register tersebut ke area kecil di stack (*register save area*). Variabel `va_list` sendiri biasanya berupa array struct 1-elemen berisi `gp_offset`, `fp_offset`, `overflow_arg_area`, dan `reg_save_area`. Itulah sebabnya menyalin `va_list` pakai `=` gagal di x86-64 dan wajib memakai `va_copy()`!
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+## Meneruskan `va_list` ke Keluarga `vprintf()`
+<TextbookLayer sourceRef="ch25-s04" title="Membuat Wrapper printf() Kustom yang Bersih">
+
+Jangan pernah menulis ulang parser `%d`/`%f`/`%s` kalau hanya ingin membungkus `printf()` (misalnya untuk fungsi log ber-prefix waktu atau level error). Header `<stdio.h>` sudah menyediakan pasangan berawalan **`v`** (`vprintf()`, `vfprintf()`, `vsnprintf()`) yang menerima `va_list` secara langsung:
+
+```c
+#include <stdarg.h>
+#include <stdio.h>
+
+int log_serial(int serial, const char *format, ...)
+{
+    va_list va;
+    int rv;
+
+    printf("[#%d] ", serial);
+
+    va_start(va, format);
+    rv = vprintf(format, va); // Serahkan seluruh formatting ke vprintf
+    va_end(va);
+
+    return rv;
+}
+```
+
+</TextbookLayer>
+
+## Jebakan Makro dan Promosi Argumen Variadic
+<TextbookLayer sourceRef="ch25-s05" title="Scope va_start/va_end dan Default Argument Promotions">
+
+Waspadai dua jebakan klasik saat menulis fungsi variadic:
+
+1. **Scope `va_start()` / `va_end()`**: Secara historis beberapa implementasi mendefinisikan `va_start()` dengan kurung buka `{` dan `va_end()` dengan `}`. Karena itu, selalu deklarasikan variabel hasil seperti `int rv;` **sebelum** `va_start()` agar tidak terperangkap di scope internal!
+2. **Default Argument Promotions**: Setiap argumen yang masuk ke bagian `...` otomatis dipromosikan oleh C sebelum fungsi menerimanya:
+   - `char`, `signed char`, `unsigned char`, `short`, `bool` -> dipromosikan menjadi `int` (atau `unsigned int`).
+   - `float` -> otomatis dipromosikan menjadi **`double`**!
+
+<CommonMistake title="Kesalahan Fatal: va_arg(va, float) atau va_arg(va, char)">
+
+Memanggil `va_arg(va, float)` atau `va_arg(va, char)` adalah <BehaviorBadge type="ub" /> **Undefined Behavior**! Karena pemanggil selalu menaikkan `float` ke `double` dan `char`/`short` ke `int`, fungsi penerima wajib mengambilnya dengan tipe yang sudah dipromosikan: `(float)va_arg(va, double)` dan `(char)va_arg(va, int)`. Inilah pula alasan mengapa `printf("%f", x)` menerima `float` maupun `double` dengan specifier `%f` yang sama.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch25-logger"
+  title="Membuat Logger Terformat Menggunakan vfprintf dan va_list"
+  goal="Mengimplementasikan fungsi variadic log_msg() yang menambahkan tag level [INFO]/[STAT] ke stderr secara aman."
+  filename="uji_variadic.c"
+  steps={[
+    "Buat berkas uji_variadic.c di ~/belajar-c.",
+    "Kompilasi dengan -Wall -Wextra dan jalankan."
+  ]}
+  starterCode={`#include <stdarg.h>
+#include <stdio.h>
+
+void log_msg(const char *level, const char *fmt, ...)
+{
+    va_list args;
+    fprintf(stderr, "[%s] ", level);
+
+    va_start(args, fmt);
+    vfprintf(stderr, fmt, args);
+    va_end(args);
+
+    fputc('\\n', stderr);
+}
+
+double avg_doubles(int count, ...)
+{
+    va_list args;
+    double sum = 0.0;
+    va_start(args, count);
+    for (int i = 0; i < count; i++) {
+        sum += va_arg(args, double);
+    }
+    va_end(args);
+    return count > 0 ? sum / count : 0.0;
+}
+
+int main(void)
+{
+    float f = 2.5f;
+    log_msg("INFO", "Nilai float yang dipromosikan jadi double: %.2f", f);
+    log_msg("STAT", "Rata-rata = %.2f", avg_doubles(3, 1.5, 2.5, (double)f));
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_variadic.c -o uji_variadic"
+  runCommand="./uji_variadic"
+  predictionPrompt="Kenapa float f di dalam log_msg(..., f) aman dicetak pakai format %.2f tanpa perlu di-cast manual ke double?"
+  expectedOutput={`[INFO] Nilai float yang dipromosikan jadi double: 2.50
+[STAT] Rata-rata = 2.17`}
+  explanation="Saat memanggil fungsi variadic, argumen float sesudah ... otomatis mengalami default argument promotion menjadi double sebelum diterima oleh vfprintf()."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch25-q1-promo"
+  question={'Apa yang terjadi kalau kamu menulis float x = va_arg(va, float); di dalam fungsi variadic?'}
+  options={[
+    {
+      label: "Undefined Behavior, karena setiap float yang dikirim ke parameter ... otomatis dipromosikan menjadi double.",
+      feedback: "Benar! Kamu wajib mengambilnya sebagai va_arg(va, double), lalu boleh menyimpan atau meng-cast hasilnya ke float."
+    },
+    {
+      label: "Bekerja normal pada tipe float biasa selama tidak melebihi FLT_MAX.",
+      feedback: "Salah. Pemanggil selalu mengonversi float menjadi double sebelum masuk ke fungsi variadic."
+    },
+    {
+      label: "Compiler otomatis mengubah float menjadi double di dalam va_arg().",
+      feedback: "Salah. Standar C tidak melakukan koreksi otomatis untuk va_arg(va, float); itu langsung memicu UB."
+    }
+  ]}
+  correctIndex={0}
+/>

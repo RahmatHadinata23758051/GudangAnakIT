@@ -1,0 +1,306 @@
+---
+bookId: "understanding-c"
+chapterId: "ch06"
+chapterNumber: 6
+slug: "06-array"
+title: "Array"
+originalTitle: "Arrays"
+sourceFile: "upstream/bgc/src/bgc_part_0500_arrays.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch05"]
+learningObjectives:
+  - "Mendeklarasikan, menginisialisasi, dan mengakses array satu dimensi dan multidimensi di C."
+  - "Menghitung jumlah elemen array lokal dengan sizeof(x)/sizeof(x[0]) serta memahami mengapa trik ini gagal di dalam parameter fungsi."
+  - "Memahami bahaya out-of-bounds array access sebagai undefined behavior."
+  - "Mengenali hubungan antara array dan pointer ke elemen pertama saat dikirim ke fungsi."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { CodeMemoryStepper } from "@/components/visualizers/CodeMemoryStepper";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kalau kamu menulis void cetak(int a[12]) lalu mencetak sizeof a di dalam fungsi tersebut pada sistem 64-bit, kenapa hasilnya 8 byte—bukan 48 byte?">
+
+  Hubungkan dengan pelajaran Pointer di Bab 5: saat nama array dikirim ke fungsi, apa sebenarnya yang dikirim ke parameter fungsi itu?
+
+</OpeningQuestion>
+
+## Apa Itu Array di Memori?
+<TextbookLayer sourceRef="ch06-s00" title="Konsep Array di Memori">
+
+Array di C adalah **blok memori berurutan** (*contiguous memory*) yang menampung beberapa elemen bertipe sama persis, duduk berdempetan tanpa celah. Karena posisinya selalu rapat berurutan dan indeks dimulai dari `0`, CPU bisa menghitung alamat elemen ke-`i` dengan satu operasi cepat: `alamat_awal + (i * sizeof(elemen))`.
+
+Berbeda dari `list` Python atau `Array` JavaScript, array C bersifat super minimalis: **tidak menyimpan informasi panjangnya sendiri**, **tidak otomatis bisa melar**, dan **tidak memeriksa batas indeks saat dijalankan**. Semua kendali itu diserahkan ke kamu—yang artinya performa maksimal, sekaligus menuntut ketelitian.
+
+</TextbookLayer>
+
+## Deklarasi & Penggunaan Dasar (`ch06-s01`)
+<TextbookLayer sourceRef="ch06-s01" title="Deklarasi dan Akses Array">
+
+Saat mendeklarasikan array biasa, kamu menentukan kapasitas elemennya di dalam kurung siku `[ ]`:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    float nilai[4];  // Array berisi 4 buah float berurutan di memori
+
+    nilai[0] = 3.14f;  // Indeks dimulai dari 0 sampai 3
+    nilai[1] = 2.71f;
+    nilai[2] = 1.61f;
+    nilai[3] = 1.41f;
+
+    for (int i = 0; i < 4; i++) {
+        printf("nilai[%d] = %.2f\n", i, nilai[i]);
+    }
+}
+```
+
+<SourceFootnote id="ch06-fn001" label="Catatan: Ukuran Array Tetap vs VLA">
+
+Pada array standar C, ukurannya harus berupa konstanta yang diketahui saat kompilasi. Mulai C99 memang diperkenalkan *Variable-Length Array* (VLA) yang ukurannya bisa berasal dari variabel saat runtime, namun fitur itu dijadikan opsional sejak C11 dan dilarang di banyak proyek sistem (kita bahas alasannya di Bab 30).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Menghitung Panjang Array (dan Jebakannya di Fungsi)
+<TextbookLayer sourceRef="ch06-s02" title="Mengetahui Panjang Array">
+
+Karena array di C tidak membawa metadata `.length`, cara standar untuk mengetahui jumlah elemen **di dalam scope tempat array itu dideklarasikan** adalah membagi total ukuran byte array dengan ukuran satu elemennya:
+
+```c
+int x[12];  // 12 elemen int (masing-masing 4 byte -> total 48 byte)
+
+size_t panjang = sizeof x / sizeof x[0];  // 48 / 4 = 12
+```
+
+Menulis `sizeof x / sizeof x[0]` lebih disarankan daripada `sizeof x / sizeof(int)`, karena kalau nanti tipe `x` kamu ubah jadi `double`, rumusnya tetap benar otomatis!
+
+Namun **perhatian besar**: trik `sizeof` **gagal total di dalam fungsi penerima**:
+
+```c
+void proses(int x[12])
+{
+    // DI SINI sizeof x BUKAN 48, melainkan 8 byte (di 64-bit)!
+    printf("%zu\n", sizeof x);
+}
+```
+
+Kenapa? Karena begitu sebuah array dilempar ke fungsi, array itu **meluruh (*decay*) menjadi pointer** ke elemen pertamanya (`int *`), tidak peduli kamu menulis `int x[12]` atau `int x[]` di daftar parameter. Itulah sebabnya di C, fungsi yang menerima array **selalu butuh parameter kedua** berupa panjangnya (`len`).
+
+Kamu juga bisa mengecek ukuran byte suatu tipe array tanpa membuat variabelnya, misalnya `sizeof(double[48])`.
+
+</TextbookLayer>
+
+## Inisialisasi Array (*Array Initializers*)
+<TextbookLayer sourceRef="ch06-s03" title="Inisialisasi Array">
+
+Kamu bisa langsung mengisi nilai awal array saat deklarasi:
+
+```c
+int a[5] = {22, 37, 3490, 18, 95};
+```
+
+Beberapa aturan praktis inisialisasi array:
+- **Terlalu banyak elemen**: compiler akan memperingatkan/menolak jika jumlah item melebihi kapasitas (`int a[3] = {1, 2, 3, 4};`).
+- **Lebih sedikit elemen (sisa otomatis nol)**: jika kamu hanya mengisi sebagian awal, seluruh elemen sisanya otomatis diisi `0`. Jalan pintas populer untuk menolkan seluruh array adalah:
+  ```c
+  int buffer[100] = {0};  // Semua 100 elemen bernilai 0!
+  ```
+- **Inisialisasi indeks tertentu (*designated initializers*)**: mulai C99, kamu boleh melompat langsung ke indeks tertentu (item sesudahnya melanjutkan urutan indeksnya, dan slot kosong sisanya diisi nol):
+  ```c
+  int a[10] = {0, 11, 22, [5] = 55, 66, 77};
+  // Hasilnya: 0, 11, 22, 0, 0, 55, 66, 77, 0, 0
+  ```
+- **Menghitung panjang otomatis**: jika kurung siku dikosongkan, compiler menghitung ukuran array dari jumlah elemen initializer-nya:
+  ```c
+  int a[] = {22, 37, 3490};  // Panjang otomatis = 3
+  ```
+
+</TextbookLayer>
+
+## Akses di Luar Batas (*Out-of-Bounds Access*)
+<TextbookLayer sourceRef="ch06-s04" title="Bahaya Out-of-Bounds Access">
+
+Untuk menjaga kecepatan tanpa overhead, C **tidak memeriksa batas indeks** saat program berjalan. Jika array punya 5 elemen (`a[0]` sampai `a[4]`) tetapi kamu membaca atau menulis `a[5]` atau `a[9]`, program tidak otomatis dilempar ke exception:
+
+```c
+int a[5] = {22, 37, 3490, 18, 95};
+
+for (int i = 0; i < 10; i++) {  // BUG: membaca a[5]..a[9] di luar batas!
+    printf("%d\n", a[i]);
+}
+```
+
+Mengakses memori di luar batas array adalah <BehaviorBadge type="ub" /> **undefined behavior** (*buffer overflow / out-of-bounds read*). Akibatnya bisa macam-macam:
+- Mencetak nilai sampah dari variabel lain di sebelahnya di stack.
+- Merusak variabel lain atau *return address* di stack (dasar dari banyak kerentanan eksploitasi binary!).
+- Langsung memicu *Segmentation Fault* (`SIGSEGV`).
+
+Saat belajar dan menguji kode di WSL, manfaatkan **AddressSanitizer (`-fsanitize=address`)** agar bug keluar batas langsung tertangkap jelas beserta nomor barisnya.
+
+</TextbookLayer>
+
+## Array Multidimensi
+<TextbookLayer sourceRef="ch06-s05" title="Array Multidimensi">
+
+Array di C boleh memiliki dua, tiga, atau lebih dimensi (umum dipakai untuk matriks, tabel, atau buffer piksel 2D):
+
+```c
+int matriks[2][3] = {
+    {1, 2, 3},
+    {4, 5, 6}
+};
+```
+
+Di memori fisik RAM (yang bersifat satu dimensi linear), C menyimpannya secara ***row-major order***: seluruh elemen baris `0` (`1, 2, 3`) ditaruh berurutan lebih dulu, langsung disambung oleh elemen baris `1` (`4, 5, 6`). Inisialisasi *designated* seperti `int ident[3][3] = {[0][0] = 1, [1][1] = 1, [2][2] = 1};` juga sah digunakan (elemen sisanya otomatis `0`).
+
+</TextbookLayer>
+
+## Hubungan Array dan Pointer
+<TextbookLayer sourceRef="ch06-s06" title="Hubungan Array & Pointer">
+
+Dalam hampir semua ekspresi (kecuali saat menjadi argumen `sizeof` atau `&nama_array`), **nama array otomatis meluruh menjadi pointer ke elemen pertamanya (`&a[0]`) (`ch06-s07`)**:
+
+```c
+int a[5] = {11, 22, 33, 44, 55};
+int *p = a;      // Persis sama dengan: int *p = &a[0];
+
+printf("%d\n", *p);   // Mencetak 11 (elemen ke-0)
+printf("%d\n", p[2]); // Mencetak 33! Notasi [] bekerja pada pointer juga
+```
+
+<SourceFootnote id="ch06-fn002" label="Perbedaan Tipe Pointer ke Elemen vs Pointer ke Array">
+
+Meski `a` meluruh jadi `int *` (`&a[0]`), `&a` punya tipe berbeda (`int (*)[5]`, pointer ke keseluruhan blok array 5-int). Di Bab 11 (Aritmetika Pointer) dan Bab 33, kita akan membedah bagaimana pergeseran alamat keduanya berbeda saat ditambah `+ 1`.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<CodeMemoryStepper client:visible preset="pointer-arithmetic" />
+
+### Mengirim Array 1D ke Fungsi (`ch06-s08`, `ch06-s09`)
+<TextbookLayer sourceRef="ch06-s08" title="Mengirim dan Mengubah Array di Fungsi">
+
+Ketika fungsi menerima array satu dimensi, ketiga bentuk parameter berikut bermakna **100% sama** di mata compiler (semuanya menjadi `int *a`):
+
+```c
+void cetak_a(int *a, int len);     // Paling umum dan eksplisit
+void cetak_b(int a[], int len);    // Jelas bagi pembaca bahwa ini array
+void cetak_c(int a[5], int len);   // Angka 5 diabaikan compiler untuk ukuran
+```
+
+Karena yang diterima fungsi adalah pointer ke elemen pertama array asli di pemanggil (`ch06-s09`), **perubahan pada isi array di dalam fungsi langsung mengubah array asli milik pemanggil**:
+
+```c
+#include <stdio.h>
+
+void kali_dua(int *a, int len)
+{
+    // Mengubah isi array milik main() secara langsung lewat pointer a
+    for (int i = 0; i < len; i++) {
+        a[i] *= 2;
+    }
+}
+
+int main(void)
+{
+    int data[5] = {1, 2, 3, 4, 5};
+    kali_dua(data, 5);
+
+    for (int i = 0; i < 5; i++) {
+        printf("%d ", data[i]);  // Output: 2 4 6 8 10
+    }
+    putchar('\n');
+}
+```
+
+Jika fungsi hanya boleh membaca dan **tidak boleh mengubah** isi array, tandai parameternya dengan `const int *a` (kita dalami di bab Qualifiers).
+
+</TextbookLayer>
+
+### Mengirim Array Multidimensi ke Fungsi (`ch06-s10`)
+<TextbookLayer sourceRef="ch06-s10" title="Mengirim Array Multidimensi ke Fungsi">
+
+Untuk array 2D, hanya dimensi pertama (jumlah baris) yang boleh dikosongkan. **Dimensi kedua dan seterusnya (lebar kolom) wajib ditulis jelas**, karena compiler butuh tahu lebar tiap baris untuk menghitung loncatan offset memori saat kamu menulis `m[row][col]`:
+
+```c
+#include <stdio.h>
+
+// Boleh ditulis int a[2][3], int a[][3], atau int (*a)[3]
+void cetak_matriks(int a[][3], int jumlah_baris)
+{
+    for (int r = 0; r < jumlah_baris; r++) {
+        for (int c = 0; c < 3; c++) {
+            printf("%d ", a[r][c]);
+        }
+        putchar('\n');
+    }
+}
+
+int main(void)
+{
+    int m[2][3] = {
+        {1, 2, 3},
+        {4, 5, 6}
+    };
+    cetak_matriks(m, 2);
+}
+```
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch06-asan-oob"
+  title="Menangkap Bug Array Out-of-Bounds Memakai AddressSanitizer (ASan)"
+  goal="Membuktikan bahwa C default tidak mengecek batas array, lalu memanfaatkan AddressSanitizer (-fsanitize=address) untuk menangkap akses di luar batas."
+  filename="array_oob.c"
+  steps={[
+    "Buat file array_oob.c di ~/belajar-c memakai VS Code.",
+    "Kompilasi pertama kali TANPA -fsanitize=address lalu jalankan untuk melihat nilai sampah dari stack sebelah array.",
+    "Kompilasi ulang DENGAN flag -fsanitize=address -g dan jalankan lagi untuk membaca laporan lokasi error memori yang persis."
+  ]}
+  starterCode={`#include <stdio.h>\n\nint main(void)\n{\n    int a[4] = {10, 20, 30, 40};\n    // Sengaja off-by-one: indeks sah hanya 0..3!\n    for (int i = 0; i <= 4; i++) {\n        printf("a[%d] = %d\\n", i, a[i]);\n    }\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -g -fsanitize=address array_oob.c -o array_oob"
+  runCommand="./array_oob"
+  predictionPrompt="Apa yang dilakukan AddressSanitizer tepat saat loop mencoba membaca a[4] pada array yang cuma berkapasitas 4?"
+  expectedOutput={`a[0] = 10\na[1] = 20\na[2] = 30\na[3] = 40\n==...==ERROR: AddressSanitizer: stack-buffer-overflow ...`}
+  explanation="Dengan -fsanitize=address, compiler menaruh zona pelindung (redzone) di sekitar variabel stack. Begitu program membaca 1 int melenceng ke luar batas, eksekusi langsung dihentikan dengan laporan baris yang persis."
+  explorationQuestions={[
+    "Apa hasil yang tercetak ketika kamu mengompilasi program ini tanpa -fsanitize=address?",
+    "Kenapa kesalahan off-by-one (<= alih-alih <) sering menjadi akar kerentanan keamanan di program C?"
+  ]}
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch06-q1-decay"
+  question="Sebuah array int data[10]; dideklarasikan di main(). Jika kita mengirim data ke fungsi void proses(int a[]), berapa hasil sizeof(a) di dalam fungsi proses() pada sistem 64-bit?"
+  options={[
+    {
+      label: "8 byte (ukuran sebuah pointer int *), bukan 40 byte.",
+      feedback: "Tepat! Saat dilempar ke fungsi, array meluruh (decay) menjadi pointer ke elemen pertamanya (&data[0]), jadi parameter a bertipe int *."
+    },
+    {
+      label: "40 byte (10 x 4 byte).",
+      feedback: "Salah. Angka 40 hanya muncul bila sizeof(data) dijalankan di scope tempat array dideklarasikan."
+    },
+    {
+      label: "4 byte (ukuran satu int).",
+      feedback: "Kurang tepat. sizeof(a[0]) bernilai 4 byte, sedangkan a sendiri di parameter fungsi adalah pointer (8 byte di x86-64)."
+    }
+  ]}
+  correctIndex={0}
+/>

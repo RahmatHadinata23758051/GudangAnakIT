@@ -1,0 +1,391 @@
+---
+bookId: "understanding-c"
+chapterId: "ch23"
+chapterNumber: 23
+slug: "23-pointer-ke-pointer"
+title: "Pointer III: Pointer ke Pointer, Aliasing & Function Pointer"
+originalTitle: "Pointers III: Pointers to Pointers and More"
+part: "Bagian IV: Pointer Lanjutan, Bit & Teks"
+sourceFile: "upstream/bgc/src/bgc_part_1900_ptrptr.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch11", "ch12"]
+learningObjectives:
+  - "Memahami rantai pointer bertingkat (int *, int **, int ***) di memori beserta cara kerja & dan *."
+  - "Menerapkan const pada pointer bertingkat (int *const *q) dengan benar."
+  - "Menginspeksi representasi byte objek multibyte dan padding struct memakai unsigned char *."
+  - "Memahami aturan strict aliasing, konversi pointer yang legal (void*, char*, uintptr_t, anggota awal struct), dan ptrdiff_t."
+  - "Mendeklarasikan dan memanggil pointer ke fungsi (function pointer) untuk pola callback dan dispatch table."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Kalau fungsi menerima int *p lalu mengubah *p = 99;, nilai int di pemanggil ikut berubah. Nah, bagaimana kalau fungsi justru ingin mengubah KE MANA pointer di pemanggil menunjuk—misalnya mengarahkannya ke blok malloc() baru?"
+/>
+
+<TextbookLayer sourceRef="ch23-intro" title="Menguasai Lapisan Pointer Tingkat Lanjut">
+
+Setelah menguasai dasar pointer ([Bab 5](/learn/c/05-pointer/)) dan aritmetika pointer ([Bab 11](/learn/c/11-pointer-aritmetika/)), bab ini merangkum seluruh topik pointer tingkat lanjut yang menjadi makanan sehari-hari dalam kode sistem, kernel, dan analisis biner: **pointer-to-pointer**, inspeksi representasi byte, **strict aliasing**, `uintptr_t`, `ptrdiff_t`, dan **function pointer**.
+
+</TextbookLayer>
+
+## *Pointers to Pointers* (`**`)
+<TextbookLayer sourceRef="ch23-s01" title="Mengambil Alamat dari Variabel Pointer">
+
+Pointer hanyalah variabel biasa yang kebetulan menyimpan alamat memori. Karena ia juga menempati lokasi di RAM (atau stack), **variabel pointer juga punya alamat memorinya sendiri!** Alamat tempat pointer disimpan itulah yang kita tampung dalam **pointer ke pointer** (*pointer-to-pointer*):
+
+<SourceFootnote id="ch23-fn001" label="Catatan Optimasi Register">
+
+Jika compiler mengoptimalkan suatu variabel pointer sehingga cukup tinggal di register CPU tanpa pernah diambil alamatnya, ia tidak masuk stack RAM; begitu kita memakai operator `&p`, compiler menempatkan `p` di slot stack yang beralamat sah.
+
+</SourceFootnote>
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int x = 3490;   // Tipe: int
+    int *p = &x;    // Tipe: pointer ke int
+    int **q = &p;   // Tipe: pointer ke pointer ke int
+
+    printf("%d %d\n", *p, **q); // 3490 3490
+    return 0;
+}
+```
+
+Bayangkan susunannya di memori stack (alamat di bawah bersifat ilustratif; alamat asli tiap eksekusi berbeda akibat ASLR):
+
+<SourceFootnote id="ch23-fn002" label="Mengapa Alamat %p Berubah Setiap Dijalankan?">
+
+Sistem operasi modern mengaktifkan ASLR (*Address Space Layout Randomization*) sebagai mitigasi keamanan yang mengacak alamat dasar stack, heap, dan binary tiap program berjalan.
+
+</SourceFootnote>
+
+| Variabel | Tipe | Alamat Ilustratif | Isi di Memori |
+|---|---|---|---|
+| `x` | `int` (4 byte) | `0x7ffd96a07b94` | `3490` |
+| `p` | `int *` (8 byte) | `0x7ffd96a07b98` | `0x7ffd96a07b94` (alamat `x`) |
+| `q` | `int **` (8 byte) | `0x7ffd96a07ba0` | `0x7ffd96a07b98` (alamat `p`) |
+
+<SourceFootnote id="ch23-fn003" label="Catatan Tata Letak Stack">
+
+Standar C tidak mewajibkan variabel lokal disusun berurutan di stack; susunan rapi di atas umumnya terlihat saat mengompilasi tanpa optimasi (`-O0`).
+
+</SourceFootnote>
+
+Perhatikan ukuran memorinya: `int **` tidak lebih besar daripada `int *`. Semua pointer data di sistem 64-bit sama-sama berukuran **8 byte** karena keduanya menyimpan satu alamat memori. Tanda bintang hanya memberi tahu compiler berapa kali lompatan (*indirection*) yang harus ditempuh saat `*` atau `**` dijalankan:
+
+- Operator `&` **menambah** satu level bintang (`int` -> `&` -> `int *` -> `&` -> `int **`). Namun `&` tidak bisa ditumpuk sebaris (`&&x` adalah operator logika AND, dan hasil `&x` berupa *rvalue* sementara tanpa alamat RAM).
+- Operator `*` **mengupas** satu level bintang (`**q` melompat ke `p`, lalu melompat lagi ke `x`).
+- Standar ISO C juga menjamin `&*E` saling meniadakan tanpa mengevaluasi memori `E`—bahkan aman jika `E` adalah `NULL`!
+
+<SourceFootnote id="ch23-fn004" label="Jaminan &*p pada NULL Pointer">
+
+Berdasarkan C17 §6.5.3.2¶3, jika operan `&` adalah hasil `*p`, tidak ada operator `*` maupun `&` yang benar-benar mengakses memori target—sehingga `&*p` aman meski `p == NULL` (tetap saja ekspresi semacam ini jarang perlu ditulis manual).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### `const` pada Pointer Bertingkat
+<TextbookLayer sourceRef="ch23-s02" title="Mengunci Level Indirection yang Tepat dengan const">
+
+Ketika berurusan dengan `int **` dan `const`, compiler menjaga ketat agar celah `const` tidak bocor. Lihat kesalahan umum ini:
+
+```c
+int x = 3490;
+int *const p = &x; // p terkunci, *p boleh diubah
+int **q = &p;      // PERINGATAN COMPILER: discards 'const' qualifier!
+```
+
+Mengapa? Karena `&p` bertipe **`int *const *`** (pointer ke `int *const`). Kalau diizinkan masuk ke `int **q`, kamu bisa menulis `*q = &variabel_lain;` dan secara diam-diam membobol kunci `const` pada `p`! Perbaikannya adalah menyertakan `const` di posisi level yang tepat:
+
+```c
+int *const *q = &p;       // q boleh digeser, *q (p) terkunci
+int *const *const r = &p; // Baik r maupun *r sama-sama terkunci
+```
+
+<CommonMistake title="Mengapa const char ** Tidak Bisa Menerima char ** di C?">
+
+Saat menulis fungsi yang menerima array string seperti `argv`, pemula sering menulis `void proses(const char **arr)` lalu melempar `char **argv`. GCC langsung memprotes *incompatible pointer type*! Alasannya demi keselamatan tipe: kalau itu dibolehkan, di dalam `proses()` seseorang bisa menulis `*arr = "literal_read_only";` ke array `char *` milik pemanggil, lalu pemanggil yang menyangka isinya string mutable malah mencoba memodifikasinya dan crash! Gunakan `const char *const *arr` kalau memang hanya untuk dibaca.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+## Nilai Multibyte dan Representasi Objek
+<TextbookLayer sourceRef="ch23-s03" title="Membongkar Byte Penyusun Objek Memakai unsigned char *">
+
+Setiap tipe selain `char` menempati beberapa byte kontigu (*object representation*). Satu-satunya cara standar yang legal untuk menyusuri byte penyusun sembarang objek di memori adalah mengonversi alamatnya ke **`unsigned char *`**:
+
+```c
+void *salin_byte(void *dest, const void *src, size_t n)
+{
+    const unsigned char *s = src;
+    unsigned char *d = dest;
+
+    while (n-- > 0) {
+        *d++ = *s++;
+    }
+    return dest;
+}
+```
+
+Dengan teknik yang sama, kita dapat memeriksa langsung di mana letak field dan byte *padding* sebuah `struct` di RAM:
+
+```c
+#include <stdio.h>
+
+struct foo {
+    char a;
+    int b;
+};
+
+int main(void)
+{
+    struct foo x = {0x12, 0x12345678};
+    unsigned char *p = (unsigned char *)&x;
+
+    for (size_t i = 0; i < sizeof x; i++) {
+        printf("%02X ", p[i]);
+    }
+    printf("\n");
+    return 0;
+}
+```
+
+Pada mesin little-endian x86-64, keluarannya mirip: `12 AB BF 26 78 56 34 12`—byte pertama `12` adalah `x.a`, tiga byte tengah (`AB BF 26`) adalah padding sisa memori tak tentu, dan empat byte akhir (`78 56 34 12`) adalah `x.b` dalam urutan *little-endian*!
+
+<SourceFootnote id="ch23-fn005" label="Padding dan Nilai Indeterminate">
+
+Celah padding dalam `struct` tidak dijamin dinolkan saat inisialisasi parsial atau assignment biasa, sehingga isinya bisa berupa sisa stack/heap lama.
+
+</SourceFootnote>
+
+<SourceFootnote id="ch23-fn006" label="Endianness x86-64 vs Big-Endian">
+
+Arsitektur x86-64 menggunakan *little-endian* (LSB di alamat terendah), sedangkan mesin *big-endian* dan format header jaringan meletakkan byte paling signifikan (`0x12`) di depan.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Pointer `NULL` dan Nol
+<TextbookLayer sourceRef="ch23-s04" title="Konstanta Null Pointer">
+
+Dalam konteks pointer, konstanta integer `0` disebut *null pointer constant*—sehingga `NULL`, `0`, `'\0'`, dan `(void *)0` diperlakukan setara saat dibandingkan atau ditugaskan ke pointer (dan sejak C23 tersedia kata kunci bertipe khusus `nullptr`). Demi keterbacaan, selalu pakai `NULL` (atau `nullptr` di C23) untuk pointer dan `'\0'` khusus untuk karakter akhir string.
+
+</TextbookLayer>
+
+## Pointer sebagai Integer: `uintptr_t`
+<TextbookLayer sourceRef="ch23-s05" title="Mengubah Alamat ke Angka Tanpa Kehilangan Bit">
+
+Pada pemrograman kernel, allocator memori, atau *pointer tagging*, kadang kita perlu melakukan operasi matematika atau bitmask pada alamat pointer. <BehaviorBadge type="impl" /> Meng-cast pointer ke `int` biasa sangat berbahaya di sistem 64-bit karena `int` hanya 32-bit dan memotong separuh alamat atas!
+
+Header `<stdint.h>` menyediakan **`uintptr_t`** dan **`intptr_t`**: tipe integer yang dijamin cukup lebar menampung `void *` lalu mengembalikannya lagi ke pointer tanpa kehilangan satu bit pun.
+
+<SourceFootnote id="ch23-fn007" label="Status Opsional uintptr_t di Standar">
+
+Secara teoretis tipe `uintptr_t` bersifat opsional jika ada platform sangat eksotis tanpa tipe integer selebar pointer, namun pada seluruh OS modern (Linux, Windows, macOS 32/64-bit) ia selalu tersedia.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Aturan *Strict Aliasing* saat Meng-cast Pointer
+<TextbookLayer sourceRef="ch23-s06" title="Empat Konversi Pointer yang Aman vs Undefined Behavior">
+
+Tidak semua hasil cast pointer aman di-dereference! Hanya ada **empat konversi pointer yang dijamin aman untuk diakses ulang**:
+
+1. Antara `void *` dan `uintptr_t` / `intptr_t`.
+2. Ke dan dari `void *` (lalu dikembalikan ke tipe asli objek sebelum di-dereference).
+3. Ke dan dari `char *` / `signed char *` / `unsigned char *` untuk mengakses representasi byte objek.
+4. Antara pointer `struct` dan pointer anggota pertamanya (dan sebaliknya, seperti pola *Fake OOP* di [Bab 20](/learn/c/20-struct-lanjutan/)).
+
+<BehaviorBadge type="ub" /> Mengakses nilai sebuah objek lewat tipe pointer yang **tidak kompatibel** di luar empat jalur tersebut (misalnya membaca `int` melalui `float *` atau `struct words *`) melanggar aturan **strict aliasing** dan memicu *undefined behavior*! Mengapa? Karena optimizer modern (`gcc -O2` atau `-O3`) berhak berasumsi dua pointer bertipe berbeda **mustahil menunjuk ke objek yang sama**, sehingga optimizer boleh menyimpan salinan nilainya di register CPU dan melewatkan pembacaan ulang dari RAM:
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+
+struct words { int16_t v[2]; };
+
+void fun(int32_t *pv, struct words *pw)
+{
+    for (int i = 0; i < 3; i++) {
+        (*pv)++;
+        // Di -O3, compiler mengira (*pv)++ tidak mungkin mengubah pw->v[0]!
+        printf("%x, %x-%x\n", *pv, pw->v[1], pw->v[0]);
+    }
+}
+```
+
+<SourceFootnote id="ch23-fn008" label="Catatan Urutan Cetak v[1]-v[0] & -fno-strict-aliasing">
+
+Pada sistem little-endian, 16-bit terbawah berada di `pw->v[0]`. Kernel Linux menggunakan flag compiler `-fno-strict-aliasing` di GCC agar *type punning* lama tidak dioptimasi keliru; namun untuk kode C portabel modern, lakukan *type punning* yang 100% legal memakai **`memcpy()`** (compiler langsung mengoptimasi `memcpy` ukuran kecil menjadi instruksi register tunggal!) atau melalui `union`.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Selisih Pointer (`ptrdiff_t`)
+<TextbookLayer sourceRef="ch23-s07" title="Mengukur Jarak Elemen Secara Portabel">
+
+Mengurangkan dua pointer bertipe sama di dalam **satu array yang sama** menghasilkan selisih dalam satuan **jumlah elemen** (bukan byte). Tipe hasilnya berbeda antar platform (`long`, `long long`, dll.), jadi tampung dalam **`ptrdiff_t`** dari `<stddef.h>` dan cetak memakai `%td` (atau `%tX`):
+
+```c
+int data[100];
+int *f = data + 20;
+int *g = data + 60;
+
+ptrdiff_t d = g - f; // 40 elemen
+printf("%td (hex: %tX)\n", d, d);
+```
+
+<SourceFootnote id="ch23-fn009" label="Batas Legal Pengurangan Pointer">
+
+Kedua pointer wajib menunjuk ke elemen di dalam objek array yang sama (atau tepat satu elemen setelah elemen terakhirnya). Mengurangkan pointer dari dua array atau dua `malloc()` berbeda adalah *undefined behavior*.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Pointer ke Fungsi (*Function Pointers*)
+<TextbookLayer sourceRef="ch23-s08" title="Menyimpan Alamat Kode Fungsi untuk Callback">
+
+Fungsi bukan cuma nama yang dipanggil—di RAM, tubuh fungsi adalah deretan instruksi mesin di segmen `.text` dengan alamat awal tertentu. Artinya, kita bisa menyimpan alamat fungsi ke dalam variabel pointer dan memanggilnya secara dinamis (*callback*):
+
+```c
+#include <stdio.h>
+
+int add(int a, int b)  { return a + b; }
+int mult(int a, int b) { return a * b; }
+
+// Parameter op adalah pointer ke fungsi: menerima (int, int), mengembalikan int
+void cetak_operasi(int (*op)(int, int), int x, int y)
+{
+    printf("Hasil: %d\n", op(x, y));
+}
+
+int main(void)
+{
+    int (*fn)(int, int) = add; // Nama fungsi otomatis meluruh jadi pointer fungsi
+    printf("Langsung: %d\n", fn(2, 3));
+
+    cetak_operasi(add, 5, 7);  // 12
+    cetak_operasi(mult, 5, 7); // 35
+    return 0;
+}
+```
+
+Perhatikan tanda kurung pembungkus `(*op)`:
+- `int (*op)(int, int)` = pointer ke fungsi yang mengembalikan `int`.
+- `int *op(int, int)` = fungsi biasa yang mengembalikan `int *`!
+
+Agar deklarasi function pointer tetap bersih dibaca (terutama bila dipakai sebagai array *dispatch table* atau tipe balik fungsi), bungkuslah dengan `typedef`:
+
+```c
+typedef int (*math_op_t)(int, int);
+```
+
+<SourceFootnote id="ch23-fn010" label="Mengapa Deklarasi C Terlihat 'Spiral'?">
+
+C memakai aturan deklarasi *declaration reflects use* (cara deklarasinya meniru cara pemakaiannya, memutar dari pengenal ke dalam/luar). Bahasa yang lebih baru seperti Go sengaja membalik aturan ini menjadi kiri-ke-kanan agar lebih mudah dibaca sekilas.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Function Pointer dalam Eksekusi Nyata & Keamanan Sistem"
+  assumptions="x86-64 ELF Linux ABI; tabel fungsi / vtable di C"
+>
+
+Pada assembly x86-64, pemanggilan fungsi langsung menghasilkan instruksi `call alamat_tetap` (*direct call*). Sebaliknya, pemanggilan lewat function pointer seperti `op(x, y)` memuat alamat target ke register (misalnya `RAX`) lalu mengeksekusi `call *%rax` (*indirect call*). Mekanisme ini menjadi fondasi *virtual table (vtable)* di kernel Linux (`struct file_operations`) sekaligus target utama proteksi keamanan modern seperti CFI (*Control Flow Integrity*) agar penyerang tidak dapat membajak eksekusi dengan menimpa pointer fungsi.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch23-ptrs"
+  title="Mengubah Pointer Pemanggil via Double Pointer & Dispatch Table Function Pointer"
+  goal="Mempraktikkan fungsi alokasi via int **out serta membuat array pointer ke fungsi (dispatch table)."
+  filename="uji_ptr_lanjut.c"
+  steps={[
+    "Buat berkas uji_ptr_lanjut.c di WSL ~/belajar-c.",
+    "Kompilasi dengan -Wall -Wextra -std=c17 dan jalankan percobaan penelusuran byte memakai unsigned char *."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <stdlib.h>
+
+int alloc_int(int **out, int init_val)
+{
+    int *mem = malloc(sizeof *mem);
+    if (mem == NULL) return -1;
+    *mem = init_val;
+    *out = mem; /* Mengubah pointer milik main()! */
+    return 0;
+}
+
+int op_add(int a, int b) { return a + b; }
+int op_sub(int a, int b) { return a - b; }
+int op_mul(int a, int b) { return a * b; }
+
+typedef int (*binop_fn)(int, int);
+
+int main(void)
+{
+    int *p = NULL;
+    if (alloc_int(&p, 0x11223344) == 0) {
+        unsigned char *bytes = (unsigned char *)p;
+        printf("Nilai *p = 0x%08X, byte memori: %02X %02X %02X %02X\\n",
+               *p, bytes[0], bytes[1], bytes[2], bytes[3]);
+        free(p);
+    }
+
+    binop_fn ops[3] = { op_add, op_sub, op_mul };
+    const char *names[3] = { "tambah", "kurang", "kali" };
+    for (int i = 0; i < 3; i++) {
+        printf("%s(10, 4) = %d\\n", names[i], ops[i](10, 4));
+    }
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_ptr_lanjut.c -o uji_ptr_lanjut"
+  runCommand="./uji_ptr_lanjut"
+  predictionPrompt="Mengapa alloc_int membutuhkan parameter int **out (bukan int *out) untuk menyimpan alamat hasil malloc ke variabel p di main()?"
+  expectedOutput={`Nilai *p = 0x11223344, byte memori: 44 33 22 11
+tambah(10, 4) = 14
+kurang(10, 4) = 6
+kali(10, 4) = 40`}
+  explanation="Di C semua argumen dikirim by value. Jika cuma mengirim int *out, mengubah out = mem hanya mengubah salinan lokal di stack alloc_int(). Dengan mengirim &p bertipe int **, *out = mem menulis langsung ke variabel p milik main()."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch23-q1-funcptr"
+  question="Manakah deklarasi yang tepat untuk 'f adalah pointer ke fungsi yang menerima satu double dan mengembalikan int*'?"
+  options={[
+    {
+      label: "int *(*f)(double);",
+      feedback: "Benar! (*f) mengikat f sebagai pointer, diikuti (double) sebagai parameter fungsi, dengan tipe kembalian int *."
+    },
+    {
+      label: "int **f(double);",
+      feedback: "Salah. Tanpa tanda kurung di (*f), itu mendeklarasikan fungsi biasa bernama f yang mengembalikan int**."
+    },
+    {
+      label: "int (*f)(double*);",
+      feedback: "Salah. Itu berarti pointer ke fungsi yang menerima double* dan mengembalikan int."
+    }
+  ]}
+  correctIndex={0}
+/>

@@ -1,0 +1,316 @@
+---
+bookId: "understanding-c"
+chapterId: "ch11"
+chapterNumber: 11
+slug: "11-pointer-aritmetika"
+title: "Pointer II: Aritmetika Pointer"
+originalTitle: "Pointers II: Arithmetic"
+sourceFile: "upstream/bgc/src/bgc_part_0800_pointers_2.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch05", "ch06"]
+learningObjectives:
+  - "Memahami mengapa p + 1 menggeser alamat sebesar sizeof(*p) byte, bukan 1 byte."
+  - "Menggunakan pengurangan dua pointer (p - q) di dalam satu array yang sama beserta batas amannya."
+  - "Membuktikan ekuivalensi a[b] == *(a + b) dan membedakan variabel pointer vs array."
+  - "Memakai void * secara aman untuk fungsi generik seperti memcpy() dan qsort()."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { CodeMemoryStepper } from "@/components/visualizers/CodeMemoryStepper";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kalau pointer int *p menunjuk ke alamat ilustratif 0x7ffd0020 dan sizeof(int) = 4 byte, berapa alamat hasil p + 1?">
+
+  Apakah `0x7ffd0021` (geser 1 byte) atau `0x7ffd0024` (geser 4 byte)? Dan mengapa tipe data di sebelah kiri `*` wajib diketahui compiler bahkan saat kita cuma mau menggeser alamat pointer?
+
+</OpeningQuestion>
+
+<TextbookLayer sourceRef="ch11-s00" title="Fondasi Aritmetika Pointer">
+
+Di [Bab 5: Pointer](/learn/c/05-pointer/), kamu sudah tahu bahwa pointer menyimpan alamat memori. Sekarang kita melangkah ke mekanik yang membuat pointer dan array di C begitu erat: **pointer bisa dihitung**—khususnya penjumlahan dan pengurangan yang skalanya otomatis mengikuti ukuran tipe data yang ditunjuknya.
+
+</TextbookLayer>
+
+## Mengapa `p + 1` Melompat Satu Elemen, Bukan Satu Byte
+<TextbookLayer sourceRef="ch11-s01" title="Konsep Dasar Aritmetika Pointer">
+
+Bayangkan sebuah array `int a[5]` duduk berjejer rapat di RAM. Jika setiap `int` memakan 4 byte dan `a[0]` berada di alamat ilustratif `0x1000`, maka alamat setiap elemen adalah:
+
+- `a[0]` di `0x1000` (byte `0x1000`–`0x1003`)
+- `a[1]` di `0x1004` (byte `0x1004`–`0x1007`)
+- `a[2]` di `0x1008` (byte `0x1008`–`0x100b`)
+
+Kalau `p + 1` cuma menambah alamat sebanyak 1 byte (`0x1001`), pointer justru mendarat di tengah-tengah 4 byte milik `a[0]`. Membaca `int` dari tengah elemen seperti itu hampir tidak pernah berguna—malah di arsitektur yang menuntut *alignment* ketat bisa memicu fault. Karena itu, di C, menambah `1` ke `int *p` artinya **"geser ke `int` berikutnya"**, yaitu maju `1 * sizeof(int)` byte.
+
+</TextbookLayer>
+
+## Penjumlahan pada Pointer
+<TextbookLayer sourceRef="ch11-s02" title="Menjumlahkan Offset ke Pointer">
+
+Saat kita menambah bilangan bulat `n` ke sebuah pointer `p` bertipe `T *`, alamat efektif yang dihasilkan dihitung sebagai:
+
+`alamat(p + n) = alamat(p) + n * sizeof(T)`
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int a[5] = {11, 22, 33, 44, 55};
+    int *p = &a[0]; // atau cukup: int *p = a;
+
+    printf("%d\n", *p);       // 11
+    printf("%d\n", *(p + 1)); // 22 (geser 1 * sizeof(int) byte)
+    printf("%d\n", *(p + 2)); // 33
+
+    for (int i = 0; i < 5; i++) {
+        printf("%d\n", *(p + i));
+    }
+
+    return 0;
+}
+```
+
+Perhatikan tanda kurung pada `*(p + 1)`. Operator dereference `*` punya prioritas lebih tinggi daripada `+`, jadi `*p + 1` artinya mengambil nilai `a[0]` lalu ditambah angka `1` (`11 + 1 = 12`), bukan menggeser pointer ke `a[1]`.
+
+<UnderTheHood title="Kenapa Compiler Butuh Tipe Data Pointer saat Menggeser Alamat?">
+
+Pada assembly x86-64, alamat tetap berupa angka 64-bit biasa—tidak ada "penambahan pintar" di level pointer register. Compiler-lah yang menerjemahkan ekspresi C `*(p + i)` menjadi instruksi mesin seperti `mov eax, [rdi + rsi*4]` (`scale = 4` karena `sizeof(int) == 4` di System V ABI x86-64). Kalau yang kamu pakai `double *` (`8` byte), compiler mengalikan indeks dengan `8`; kalau `char *`, pengalinya `1`.
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+<CodeMemoryStepper client:visible preset="pointer-arithmetic" />
+
+## Mengubah Nilai Pointer Secara Langsung
+<TextbookLayer sourceRef="ch11-s03" title="Menggeser Pointer dengan p++ dan p += n">
+
+Ekspresi `p + 1` tidak mengubah isi variabel `p`; ia cuma menghasilkan alamat baru secara sementara. Kalau kamu ingin memajukan pointer `p` itu sendiri saat menelusuri array, pakai `p++` atau `p += n`:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int a[] = {11, 22, 33, 44, 55, 999}; // 999 sebagai nilai sentinel (penanda akhir)
+    int *p = &a[0];
+
+    while (*p != 999) {
+        printf("%d\n", *p);
+        p++; // Menggeser pointer ke elemen int berikutnya
+    }
+
+    return 0;
+}
+```
+
+Aturan batas dari standar C <BehaviorBadge type="iso" /> yang wajib diingat: kamu hanya boleh menghitung pointer yang menunjuk ke elemen di dalam array yang sama, **atau tepat satu posisi setelah elemen terakhir** (*one-past-the-end*, misalnya `&a[6]` untuk array berisi 6 elemen). Pointer *one-past-the-end* boleh dipakai untuk perbandingan atau pengurangan, tetapi me-dereference-nya adalah <BehaviorBadge type="ub" /> *undefined behavior*.
+
+</TextbookLayer>
+
+## Mengurangkan Dua Pointer
+<TextbookLayer sourceRef="ch11-s04" title="Pengurangan Pointer (p - q)">
+
+Jika penjumlahan `pointer + integer` menghasilkan pointer baru, maka pengurangan `pointer1 - pointer2` (dengan tipe pointer yang sama dan berada di array yang sama) menghasilkan **selisih jumlah elemen**, bukan selisih byte mentah.
+
+Tipe hasil pengurangan dua pointer di standar C didefinisikan di `<stddef.h>` sebagai `ptrdiff_t` (integer bertanda), yang dicetak dengan format specifier `%td` di `printf()`:
+
+```c
+#include <stdio.h>
+
+int panjang_string(const char *s)
+{
+    const char *p = s;
+
+    while (*p != '\0') {
+        p++;
+    }
+
+    // Jumlah elemen char dari awal string hingga terminator NUL
+    return (int)(p - s);
+}
+
+int main(void)
+{
+    printf("%d\n", panjang_string("Halo, C!")); // 8
+    return 0;
+}
+```
+
+Kalau misalnya `p` dan `s` bertipe `int *` yang berjarak 12 byte (`3 * 4 byte`), maka `p - s` menghasilkan `3`, bukan `12`.
+
+<CommonMistake title="Mengurangkan Dua Pointer dari Objek Berbeda">
+
+Mengurangkan dua pointer yang tidak berasal dari blok array yang sama (atau alokasi `malloc` yang sama), maupun menjumlahkan dua pointer (`p + q`), tidak memiliki arti dan termasuk <BehaviorBadge type="ub" /> *undefined behavior*. Standar C <BehaviorBadge type="iso" /> melarang `p - q` lintas objek memori berbeda karena segmen memori di sistem operasi modern atau arsitektur tersegmentasi tidak dijamin saling berurutan.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+## Ekuivalensi Array dan Pointer: `a[b] == *(a + b)`
+<TextbookLayer sourceRef="ch11-s05" title="Rumus Inti Array Indexing">
+
+Di C, notasi kurung siku `a[b]` sebenarnya hanyalah pemanis sintaks (*syntactic sugar*). Standar C mendefinisikan ekspresi indeks array sebagai:
+
+`a[b]` identik persis dengan `*(a + b)`
+
+Karena sifat penjumlahan bersifat komutatif, keempat ekspresi di bawah ini valid untuk `int a[] = {11, 22, 33, 44, 55};` dan `int *p = a;`:
+
+```c
+for (int i = 0; i < 5; i++) printf("%d\n", a[i]);       // Notasi array pada array
+for (int i = 0; i < 5; i++) printf("%d\n", p[i]);       // Notasi array pada pointer!
+for (int i = 0; i < 5; i++) printf("%d\n", *(a + i));   // Notasi pointer pada array
+for (int i = 0; i < 5; i++) printf("%d\n", *(p + i));   // Notasi pointer pada pointer
+```
+
+Semua bekerja karena dalam hampir seluruh ekspresi, nama array `a` otomatis meluruh (*array-to-pointer decay*) menjadi pointer ke elemen pertamanya (`&a[0]`).
+
+Namun, **array dan variabel pointer tidak identik**:
+
+- Variabel pointer `p` menyimpan alamat di memori dan bisa diubah ke alamat lain (`p++` sah).
+- Nama array `a` merepresentasikan seluruh blok kontigu elemennya—ia bukan variabel penampung alamat yang bisa digeser (`a++` gagal kompilasi). Selain itu, `sizeof a` menghitung total byte seluruh array, sedangkan `sizeof p` cuma menghitung ukuran satu alamat pointer (8 byte di x86-64).
+
+</TextbookLayer>
+
+## Ekuivalensi Array/Pointer pada Parameter Fungsi
+<TextbookLayer sourceRef="ch11-s06" title="Array Decay di Parameter Fungsi">
+
+Karena nama array selalu meluruh menjadi pointer saat dioper ke fungsi, deklarasi parameter `int len(char *s)` dan `int len(char s[])` dianggap identik oleh compiler C. Keduanya menerima salinan alamat elemen pertama (`char *`). Di fungsi `strlen` versi manual sebelumnya, kita menggunakan `char *p = s` dengan `p++`, padahal bisa juga ditulis memakai indeks `s[i]` atau aritmetika pointer langsung pada `s` (karena parameter `s` di dalam fungsi sudah berupa variabel pointer lokal, bukan array aslinya).
+
+</TextbookLayer>
+
+## Pointer Generik `void *`
+<TextbookLayer sourceRef="ch11-s07" title="Bekerja dengan void *">
+
+Kadang kita perlu menulis fungsi yang mampu bekerja dengan tipe data apa saja—contoh nyatanya `memcpy()` untuk menyalin blok memori, atau `qsort()` untuk mengurutkan array bertipe sembarang.
+
+Di sinilah `void *` berperan sebagai pointer generik (pointer tanpa tipe objek target). Dua sifat pentingnya:
+
+1. Pointer ke tipe data apa pun bisa dikonversi otomatis ke `void *`, dan sebaliknya `void *` bisa ditugaskan ke pointer tipe data lain secara implisit di C.
+2. **Dua pantangan mutlak `void *`**: kamu **tidak boleh melakukan aritmetika pointer** (`p + 1`) dan **tidak boleh me-dereference** (`*p`) secara langsung pada `void *`, karena ukuran `sizeof(void)` tidak terdefinisi—compiler tidak tahu berapa byte yang harus dibaca atau dilompati!
+
+<SourceFootnote id="ch11-fn001" label="Catatan Ekstensi GCC">
+
+Beberapa compiler seperti GCC memperbolehkan aritmetika pada `void *` sebagai ekstensi non-standar dengan menganggap ukurannya 1 byte. Jangan mengandalkan ekstensi ini jika ingin kode tetap portabel; aktifkan `-Wpointer-arith` atau `-pedantic` untuk menangkapnya.
+
+</SourceFootnote>
+
+Cara standar menyentuh isi memori di balik `void *` adalah menyalinnya ke `unsigned char *` (untuk operasi byte mentah) atau ke pointer bertipe asli objeknya:
+
+```c
+#include <stdio.h>
+
+void *salin_memori(void *tujuan, const void *sumber, size_t jumlah_byte)
+{
+    unsigned char *dst = tujuan;
+    const unsigned char *src = sumber;
+
+    for (size_t i = 0; i < jumlah_byte; i++) {
+        dst[i] = src[i];
+    }
+
+    return tujuan;
+}
+
+int main(void)
+{
+    char teks[] = "Halo, dunia!";
+    char salinan[32];
+
+    salin_memori(salinan, teks, sizeof teks);
+    printf("%s\n", salinan);
+
+    return 0;
+}
+```
+
+Pola yang sama dipakai oleh `qsort()` dari `<stdlib.h>`. Fungsi `qsort()` tidak peduli struktur data apa yang kamu urutkan; ia hanya memindahkan blok byte berukuran `size` sambil memanggil fungsi pembanding (*comparator*) buatanmu yang menerima dua `const void *`:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+struct entitas {
+    const char *nama;
+    int prioritas;
+};
+
+int bandingkan_prioritas(const void *elem1, const void *elem2)
+{
+    const struct entitas *a = elem1;
+    const struct entitas *b = elem2;
+
+    if (a->prioritas > b->prioritas) return 1;
+    if (a->prioritas < b->prioritas) return -1;
+    return 0;
+}
+
+int main(void)
+{
+    struct entitas daftar[4] = {
+        {.nama = "Jaringan", .prioritas = 4},
+        {.nama = "Audio",    .prioritas = 2},
+        {.nama = "Disk",     .prioritas = 4},
+        {.nama = "Kernel",   .prioritas = 0}
+    };
+
+    qsort(daftar, 4, sizeof(struct entitas), bandingkan_prioritas);
+
+    for (int i = 0; i < 4; i++) {
+        printf("%d: %s\n", daftar[i].prioritas, daftar[i].nama);
+    }
+
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch11-ptr-bytes"
+  title="Mengintip Byte Penyusun Integer Menggunakan unsigned char *"
+  goal="Memanfaatkan void * dan unsigned char * untuk mencetak representasi byte mentah sebuah bilangan 32-bit di RAM x86-64."
+  filename="inspeksi_byte.c"
+  steps={[
+    "Buat berkas inspeksi_byte.c di ~/belajar-c lewat VS Code.",
+    "Kompilasi pakai gcc -Wall -Wextra -std=c17 inspeksi_byte.c -o inspeksi_byte.",
+    "Jalankan ./inspeksi_byte dan cocokkan urutan 4 byte heksadesimal dari 0x12345678 dengan konsep little-endian."
+  ]}
+  starterCode={`#include <stdio.h>\n#include <stdint.h>\n\nvoid cetak_byte(const void *data, size_t ukuran)\n{\n    const unsigned char *bytes = data;\n    for (size_t i = 0; i < ukuran; i++) {\n        printf("byte[%zu] = 0x%02X\\n", i, *(bytes + i));\n    }\n}\n\nint main(void)\n{\n    uint32_t angka = 0x12345678;\n    cetak_byte(&angka, sizeof angka);\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 inspeksi_byte.c -o inspeksi_byte"
+  runCommand="./inspeksi_byte"
+  predictionPrompt="Kenapa cetak_byte harus mengubah const void *data menjadi const unsigned char *bytes dulu sebelum menghitung *(bytes + i)?"
+  expectedOutput={`byte[0] = 0x78\nbyte[1] = 0x56\nbyte[2] = 0x34\nbyte[3] = 0x12`}
+  explanation="Di standar C, void * tidak boleh di-dereference maupun dihitung aritmetikanya karena compiler tidak tahu ukuran objek target. Mengonversinya ke const unsigned char * memastikan setiap +1 selalu melangkah tepat 1 byte."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch11-q1-equiv"
+  question="Ekspresi a[3] pada sebuah array int a[5] selalu identik dengan ekspresi pointer yang mana?"
+  options={[
+    {
+      label: "*(a + 3)",
+      feedback: "Tepat! Standar C mendefinisikan E1[E2] sebagai *(((E1) + (E2))). Karena a meluruh menjadi int *, a + 3 melompat 3 * sizeof(int) byte lalu mengambil nilainya."
+    },
+    {
+      label: "*a + 3",
+      feedback: "Salah! Tanpa tanda kurung, *a + 3 artinya mengambil nilai elemen pertama a[0] lalu ditambah angka 3."
+    },
+    {
+      label: "&a + 3",
+      feedback: "Salah. &a bertipe int (*)[5] (pointer ke seluruh array 5-int), jadi &a + 3 melompat sejauh 3 kali ukuran seluruh array."
+    }
+  ]}
+  correctIndex={0}
+/>

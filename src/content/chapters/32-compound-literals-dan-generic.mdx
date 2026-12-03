@@ -1,0 +1,257 @@
+---
+bookId: "understanding-c"
+chapterId: "ch32"
+chapterNumber: 32
+slug: "32-compound-literals-dan-generic"
+title: "Tipe Data V: Compound Literals & Generic Selections"
+originalTitle: "Types Part V: Compound Literals and Generic Selections"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_2700_typesv.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch19", "ch20"]
+learningObjectives:
+  - "Membuat objek tanpa nama (compound literals) secara instan untuk array, struct, dan tipe skalar."
+  - "Mengirim objek sementara sekaligus alamat pointernya (&(struct ...){...}) langsung ke fungsi."
+  - "Memahami masa hidup (lifetime / block scope) compound literal untuk menghindari dangling pointer."
+  - "Menggunakan ekspresi _Generic standar C11 pada compile-time untuk membangun makro polimorfik."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question={'Bagaimana caranya mengirim array {1, 2, 3, 4} atau struct koordinat langsung ke sebuah fungsi dalam satu baris tanpa mendeklarasikan variabel sementara—dan bagaimana C11 melakukan pemilihan tipe di dalam makro lewat _Generic?'}
+/>
+
+<TextbookLayer sourceRef="ch32-intro" title="Dua Fitur Modern Sistem Tipe C">
+
+Sebagai penutup seri sistem tipe C, bab ini membahas dua fitur modern yang sangat berguna di C99 dan C11: **Compound Literals** (menciptakan objek anonim tanpa nama di memori) dan **Generic Selections `_Generic`** (pemilihan cabang ekspresi berdasarkan tipe pada waktu kompilasi).
+
+</TextbookLayer>
+
+## *Compound Literals* (C99)
+<TextbookLayer sourceRef="ch32-s01" title="Sintaks Objek Anonim di Memori">
+
+Sejak standar C99, kamu dapat membentuk objek anonim bertipe apa saja secara langsung dengan menuliskan nama tipe di dalam tanda kurung diikuti kurung kurawal inisialisasi:
+
+```c
+(int []){1, 2, 3, 4} // Membuat objek array 4 int tanpa nama variabel
+```
+
+Menugaskan `int *p = (int []){1, 2, 3, 4};` berbeda dari `int a[] = {1, 2, 3, 4};`: variabel `p` bertipe `int *` (`sizeof p == 8` di x86-64) yang menunjuk ke elemen pertama objek array sementara tadi, sedangkan `a` bertipe array (`sizeof a == 16`).
+
+<SourceFootnote id="ch32-fn001" label="Perbedaan Array Variabel vs Pointer ke Compound Literal">
+
+Pada `int a[] = {1, 2, 3, 4};`, `a` adalah array bernama dengan `sizeof a == 16`, sedangkan `int *p = (int []){1, 2, 3, 4};` membuat objek array tanpa nama di stack lalu menyimpan alamat elemen pertamanya ke pointer `p`.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Mengirim Array dan `struct` Tanpa Nama ke Fungsi
+<TextbookLayer sourceRef="ch32-s02 ch32-s03" title="Argumen Instan Tanpa Mengotori Scope">
+
+Manfaat utama *compound literal* adalah mengirim array atau `struct` ke fungsi tanpa membuat variabel lokal sementara yang hanya dipakai sekali:
+
+```c
+#include <stdio.h>
+
+struct coord { int x, y; };
+
+int sum(const int *p, int count)
+{
+    int total = 0;
+    for (int i = 0; i < count; i++) total += p[i];
+    return total;
+}
+
+void print_coord(struct coord c)
+{
+    printf("%d, %d\n", c.x, c.y);
+}
+
+int main(void)
+{
+    int total = sum((int []){1, 2, 3, 4}, 4);
+    print_coord((struct coord){.x = 10, .y = 20});
+    printf("total = %d\n", total);
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+### Mengambil Alamat *Compound Literal* (`&(...)`)
+<TextbookLayer sourceRef="ch32-s04" title="Compound Literal adalah Lvalue Nyata">
+
+Berbeda dari literal angka seperti `10` yang bukan lokasi memori (sehingga `&10` ilegal), *compound literal* di C adalah **lvalue nyata yang menempati RAM** (bahkan isinya boleh dimodifikasi kalau tidak bertanda `const`). Artinya kamu sah mengambil alamatnya langsung memakai `&`—bahkan untuk tipe skalar tunggal:
+
+```c
+void print_coord_ptr(const struct coord *c);
+print_coord_ptr(&(struct coord){.x = 10, .y = 20});
+
+void butuh_int_ptr(int *p);
+butuh_int_ptr(&(int){3490});
+```
+
+</TextbookLayer>
+
+### Masa Hidup (*Scope* dan *Lifetime*) Compound Literal
+<TextbookLayer sourceRef="ch32-s05" title="Waspadai Dangling Pointer Keluar dari Blok">
+
+Jika ditulis di *file scope*, compound literal berumur statis sepanjang program. Namun di dalam fungsi (**block scope**), masa hidup compound literal berakhir **tepat di kurung kurawal penutup `}` blok tempatnya dibuat**—persis seperti variabel lokal biasa!
+
+<BehaviorBadge type="ub" /> Oleh karena itu, jangan pernah menyimpan alamatnya untuk dipakai setelah blok selesai, dan jangan pernah mengembalikan alamat compound literal dari fungsi:
+
+```c
+int *get_dangling(void)
+{
+    return &(int){3490}; // UNDEFINED BEHAVIOR: objek musnah saat fungsi return!
+}
+```
+
+</TextbookLayer>
+
+### Penggunaan pada Tipe Skalar (`s06`)
+<TextbookLayer sourceRef="ch32-s06" title="Compound Literal pada Nilai Sederhana">
+
+Secara sintaks, `(int){3490}` sama validnya untuk tipe skalar, walau untuk nilai sederhana tanpa alamat biasanya lebih praktis langsung menulis `3490`—kecuali saat perlu mengirimkannya sebagai `&(int){3490}` ke fungsi yang meminta pointer!
+
+</TextbookLayer>
+
+## *Generic Selections* (`_Generic`, C11)
+<TextbookLayer sourceRef="ch32-s07" title="Polimorfisme Compile-Time di C Modern">
+
+<BehaviorBadge type="standard" /> Diperkenalkan di standar **C11**, kata kunci **`_Generic`** memilih satu ekspresi hasil dari beberapa kandidat berdasarkan **tipe data** ekspresi pertamanya—sepenuhnya pada **waktu kompilasi (*compile time*)** tanpa biaya runtime apa pun!
+
+```c
+_Generic(ekspresi_pengendali,
+    tipe_1: hasil_1,
+    tipe_2: hasil_2,
+    default: hasil_default
+)
+```
+
+<SourceFootnote id="ch32-fn002" label="Argumen Pertama Bersifat Unevaluated">
+
+Ekspresi pertama di dalam `_Generic(...)` hanya diperiksa tipenya saat kompilasi dan **tidak dievaluasi saat runtime**—mirip seperti `sizeof`. Jika tidak ada tipe yang cocok dan tidak ada cabang `default:`, kompilasi gagal dengan error.
+
+</SourceFootnote>
+
+Pola terbaik adalah membungkus `_Generic` ke dalam makro preprocessor untuk meniru *function overloading* tipe-aman di C—misalnya makro pencetak nilai yang otomatis memilih `%d`, `%f`, atau `%s`:
+
+```c
+#include <stdio.h>
+
+#define FMTSPEC(x) _Generic((x), \
+    int: "%d", \
+    long: "%ld", \
+    float: "%f", \
+    double: "%f", \
+    const char *: "%s", \
+    char *: "%s")
+
+#define PRINT_VAL(x) do { \
+    char fmt[128]; \
+    snprintf(fmt, sizeof fmt, #x " = %s\n", FMTSPEC(x)); \
+    printf(fmt, (x)); \
+} while (0)
+
+int main(void)
+{
+    int i = 10;
+    double d = 3.14159;
+    const char *s = "Halo C11!";
+
+    PRINT_VAL(i);
+    PRINT_VAL(d);
+    PRINT_VAL(s);
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Bagaimana Standard Library <tgmath.h> Memakai _Generic di Balik Layar?"
+  assumptions="ISO C11 §6.5.1.1; Type-generic math macros"
+>
+
+Di C standar `<math.h>`, kamu biasanya harus memilih fungsi sesuai tipe: `sqrtf(float)`, `sqrt(double)`, dan `sqrtl(long double)`. Dengan menyertakan `<tgmath.h>`, kamu cukup memanggil `sqrt(x)` untuk tipe apa pun karena header tersebut mendefinisikan makro seperti `#define sqrt(x) _Generic((x), long double: sqrtl, float: sqrtf, default: sqrt)(x)`. Pemilihan fungsi tujuan selesai tuntas sebelum kode mesin dihasilkan!
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch32-generic-cl"
+  title="Menguji Compound Literal Array/Struct dan Polimorfisme _Generic"
+  goal="Membuat makro SHOW(x) dengan _Generic serta memanggil fungsi memakai &(struct point){...} tanpa variabel perantara."
+  filename="uji_generic.c"
+  steps={[
+    "Buat berkas uji_generic.c di WSL ~/belajar-c.",
+    "Kompilasi dengan -Wall -Wextra -std=c17; uji apa yang terjadi jika satu tipe belum didaftarkan di _Generic."
+  ]}
+  starterCode={`#include <stdio.h>
+
+struct point { int x, y; };
+
+static void show_point(const struct point *p)
+{
+    printf("Point(%d, %d)\\n", p->x, p->y);
+}
+
+#define SHOW(val) _Generic((val), \
+    int: printf(#val " (int) = %d\\n", (val)), \
+    double: printf(#val " (double) = %.2f\\n", (val)), \
+    const char *: printf(#val " (str) = %s\\n", (val)), \
+    char *: printf(#val " (str) = %s\\n", (val)))
+
+int main(void)
+{
+    show_point(&(struct point){ .x = 7, .y = -3 });
+
+    int a = 42;
+    double b = 3.14;
+    const char *msg = "Halo C11!";
+
+    SHOW(a);
+    SHOW(b);
+    SHOW(msg);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_generic.c -o uji_generic"
+  runCommand="./uji_generic"
+  predictionPrompt="Jika kita memanggil SHOW(3.14f) (bertipe float) pada makro di atas tanpa menambah cabang float:, apa yang terjadi saat kompilasi?"
+  expectedOutput={`Point(7, -3)
+a (int) = 42
+b (double) = 3.14
+msg (str) = Halo C11!`}
+  explanation="Jika SHOW(3.14f) dipanggil tanpa cabang float: atau default:, GCC langsung menghentikan kompilasi dengan error karena _Generic tidak menemukan tipe yang cocok."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch32-q1-generic-eval"
+  question={'Apakah pemanggilan _Generic(x++, int: "A", default: "B") akan menaikkan nilai variabel x?'}
+  options={[
+    {
+      label: "Tidak — argumen pengendali di dalam _Generic() tidak dievaluasi saat runtime (mirip sizeof), hanya diperiksa tipenya saat kompilasi.",
+      feedback: "Benar! Baik x++ di argumen pertama maupun ekspresi pada cabang-cabang tipe yang tidak terpilih tidak pernah dieksekusi."
+    },
+    {
+      label: "Ya, x naik 1 sebelum memilih cabang tipe.",
+      feedback: "Salah. Ekspresi pertama _Generic bersifat unevaluated; efek samping seperti x++ tidak pernah berjalan."
+    },
+    {
+      label: "Error kompilasi karena _Generic melarang operator ++.",
+      feedback: "Salah. Ekspresi x++ sah diperiksa tipenya oleh _Generic, hanya saja tidak dieksekusi."
+    }
+  ]}
+  correctIndex={0}
+/>

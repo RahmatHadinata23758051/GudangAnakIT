@@ -1,0 +1,269 @@
+---
+bookId: "understanding-c"
+chapterId: "ch09"
+chapterNumber: 9
+slug: "09-file-io"
+title: "Input/Output File (File I/O)"
+originalTitle: "File Input/Output"
+sourceFile: "upstream/bgc/src/bgc_part_0725_io.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch08"]
+learningObjectives:
+  - "Memahami konsep stream FILE* dan tiga stream standar: stdin, stdout, dan stderr."
+  - "Membaca dan menulis file teks memakai fopen(), fgetc(), fgets(), fscanf(), fputc(), fputs(), fprintf(), dan fclose()."
+  - "Memahami kenapa fgetc() mengembalikan int (bukan char) agar sanggup menampung nilai EOF."
+  - "Membedakan file teks dan file biner (fread/fwrite) serta efek endianness dan struct padding pada portabilitas data biner."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { EndiannessVisualizer } from "@/components/visualizers/EndiannessVisualizer";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kenapa fungsi pembaca satu karakter fgetc(fp) mengembalikan tipe int, bukannya char?">
+
+  Hitung dulu semua kemungkinan nilai yang dikembalikan `fgetc()`: ada 256 nilai byte (`0`–`255`) yang valid di dalam file, DITAMBAH satu penanda khusus saat mencapai akhir file (`EOF`). Muatkah 257 kemungkinan nilai berbeda ke dalam 1 byte `char`?
+
+</OpeningQuestion>
+
+## Konsep Stream dan `FILE *` (`ch09-s00`, `ch09-s01`)
+<TextbookLayer sourceRef="ch09-s00" title="Konsep Stream dan FILE *">
+
+Sejauh ini kita baru mengeluarkan teks ke layar lewat `printf()`. Untuk membaca dan menulis file di disk—atau berkomunikasi lewat terminal, pipa shell, maupun perangkat lain—bahasa C menyatukan semua saluran data itu di bawah abstraksi **stream** bertipe `FILE *` (`ch09-s01`).
+
+Pointer `FILE *` mengarah ke struktur internal pustaka standar (sebagai tipe *opaque*, kamu tidak perlu mengotak-atik field di dalamnya secara langsung) yang mencatat file mana yang terbuka, posisi kursor baca/tulis saat ini, serta status error/akhir file.
+
+Begitu program C dimulai, sistem operasi sudah membuka tiga stream standar secara otomatis:
+
+| Stream | Peran Default | Tujuan Pemakaian |
+|---|---|---|
+| `stdin` | *Standard Input* (keyboard) | Membaca masukan pengguna / pipa input |
+| `stdout` | *Standard Output* (terminal) | Mencetak keluaran normal program |
+| `stderr` | *Standard Error* (terminal) | Mencetak pesan error / diagnostik |
+
+Sebenarnya `printf("Halo\n");` hanyalah jalan pintas dari `fprintf(stdout, "Halo\n");`. Kenapa `stdout` dan `stderr` dipisah padahal keduanya sama-sama tampil di layar? Agar di terminal Linux/WSL kamu bisa memisahkan output normal dan log error lewat redirection:
+
+```bash
+./program > hasil.txt 2> error.log
+```
+
+Karena itu, biasakan mengirim pesan error ke `stderr` (`fprintf(stderr, "Gagal buka file\n");`) supaya tidak mencemari output utama saat programmu digabung dalam *pipeline* perintah Unix.
+
+</TextbookLayer>
+
+## Membaca File Teks (`ch09-s02`, `ch09-s03`, `ch09-s04`)
+<TextbookLayer sourceRef="ch09-s02" title="Membuka, Membaca Karakter, dan EOF">
+
+Secara garis besar ada dua mode file di C:
+- **Mode teks**: berisi baris teks yang mudah dibaca editor biasa (`"r"`, `"w"`, `"a"`). Di Windows, mode teks menerjemahkan pasangan `\r\n` (CRLF) ↔ `\n` (LF); di Linux/macOS modern baris baru selalu `\n`.
+- **Mode biner**: aliran byte mentah apa adanya tanpa penerjemahan karakter baris baru (`"rb"`, `"wb"`, `"ab"`).
+
+Alur kerja file di C selalu terdiri dari tiga langkah: **buka (`fopen`) -> cek `NULL` -> baca/tulis -> tutup (`fclose`)**.
+
+Untuk membaca karakter satu per satu sampai ujung file, kita menggunakan `fgetc()` dan membandingkannya dengan konstanta **`EOF`** (*End of File*, biasanya bernilai `-1`) (`ch09-s03`):
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    FILE *fp = fopen("catatan.txt", "r");
+    if (fp == NULL) {
+        perror("Gagal membuka catatan.txt");
+        return 1;
+    }
+
+    int c;  // WAJIB int, BUKAN char!
+    while ((c = fgetc(fp)) != EOF) {
+        putchar(c);
+    }
+
+    fclose(fp);
+}
+```
+
+Kenapa `c` harus bertipe **`int`**, bukan `char`? Karena `unsigned char` bisa bernilai `0`..`255` semua valid sebagai data file (misalnya byte `0xFF` = `255`), sedangkan `EOF` adalah nilai tambahan ke-257 (negatif, di luar rentang byte valid). Jika kamu menyimpan hasil `fgetc()` ke `char`, pada sistem tertentu byte `0xFF` di tengah file akan keliru disangka sebagai `EOF`!
+
+### Membaca Satu Baris Sekaligus (`fgets`) (`ch09-s04`)
+
+Membaca file teks baris demi baris jauh lebih praktis dan aman memakai `fgets(buffer, ukuran_buffer, fp)`. Fungsi ini membaca hingga `\n` (termasuk `\n`-nya!), otomatis menambahkan `'\0'` di akhir, membatasi panjang baca agar tidak pernah *buffer overflow*, dan mengembalikan `NULL` saat mencapai akhir file:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    FILE *fp = fopen("catatan.txt", "r");
+    if (fp == NULL) {
+        perror("fopen");
+        return 1;
+    }
+
+    char baris[1024];
+    int no = 0;
+    while (fgets(baris, sizeof baris, fp) != NULL) {
+        printf("%d: %s", ++no, baris);
+    }
+
+    fclose(fp);
+}
+```
+
+<SourceFootnote id="ch09-fn001" label="Jika Baris Melebihi Ukuran Buffer">
+
+Kalau satu baris panjangnya melebihi `1023` karakter, `fgets()` berhenti di batas buffer, dan pemanggilan `fgets()` pada iterasi loop berikutnya akan melanjutkan sisa baris yang sama.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Membaca Data Terformat (`fscanf` & Alternatif Aman)
+<TextbookLayer sourceRef="ch09-s05" title="Masukan Terformat (fscanf)">
+
+Jika file teks berisi kolom data terstruktur (misalnya nama, panjang, bobot per baris), kamu bisa mem-parsing-nya dengan `fscanf()`:
+
+```c
+// Contoh isi data_laut.txt:
+// biru 29.9 173
+// kelabu 14.9 41
+#include <stdio.h>
+
+int main(void)
+{
+    FILE *fp = fopen("data_laut.txt", "r");
+    if (fp == NULL) return 1;
+
+    char nama[64];
+    float panjang;
+    int berat;
+
+    // Pasang batas lebar %63s agar tidak pernah overflow array 64 byte!
+    while (fscanf(fp, "%63s %f %d", nama, &panjang, &berat) == 3) {
+        printf("%s: %.1f meter, %d ton\n", nama, panjang, berat);
+    }
+
+    fclose(fp);
+}
+```
+
+Perhatikan dua kebiasaan defensif pada `fscanf()`:
+1. **Selalu pasang batas lebar pada `%s`** (misalnya `%63s` untuk buffer `char[64]`), karena `%s` polos tanpa batas mengizinkan *buffer overflow* bila ada kata panjang dari input luar.
+2. **Periksa jumlah item yang berhasil dibaca** (`== 3`), bukan hanya `!= EOF`—kalau ada baris rusak yang formatnya salah, `fscanf()` bisa mengembalikan `0` atau `1` (dan untuk parsing file yang kompleks/tidak tepercaya di produksi, lebih tangguh lagi membaca baris dengan `fgets()` lalu mem-parsing-nya memakai `sscanf()` atau `strtol()`/`strtod()`).
+
+</TextbookLayer>
+
+## Menulis File Teks (`fputc`, `fputs`, `fprintf`)
+<TextbookLayer sourceRef="ch09-s06" title="Menulis File Teks">
+
+Untuk membuat atau menimpa file teks, buka dengan mode `"w"` (perhatian: `"w"` langsung mengosongkan isi file lama jika file sudah ada; pakai `"a"` jika ingin menambah di bagian akhir tanpa menghapus isi lama):
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    FILE *fp = fopen("output.txt", "w");
+    if (fp == NULL) {
+        perror("fopen");
+        return 1;
+    }
+
+    int skor = 95;
+    fputc('A', fp);
+    fputc('\n', fp);
+    fprintf(fp, "skor = %d\n", skor);
+    fputs("Selesai menulis log.\n", fp);
+
+    fclose(fp);
+}
+```
+
+Jangan lupa memanggil `fclose(fp)` begitu selesai agar sisa data di buffer RAM segera ditulis tuntas ke disk (*flushed*) dan file descriptor OS dilepas.
+
+</TextbookLayer>
+
+## File I/O Biner (`fread` / `fwrite`) & Masalah Portabilitas
+<TextbookLayer sourceRef="ch09-s07" title="File Biner dengan fread & fwrite">
+
+Pada file biner (seperti gambar, format executable, atau data mentah sensor), kita tidak ingin C menganggap byte `0x00` sebagai akhir string maupun menerjemahkan `\n`. Buka file memakai akhiran `"b"` (`"rb"` untuk baca, `"wb"` untuk tulis), lalu gunakan `fwrite()` dan `fread()`:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    unsigned char data[6] = {5, 37, 0, 88, 255, 12};
+
+    FILE *out = fopen("data.bin", "wb");
+    if (out == NULL) return 1;
+    // Param: (pointer_data, ukuran_per_item, jumlah_item, FILE*)
+    fwrite(data, sizeof data[0], 6, out);
+    fclose(out);
+
+    FILE *in = fopen("data.bin", "rb");
+    if (in == NULL) return 1;
+    unsigned char b;
+    while (fread(&b, sizeof b, 1, in) == 1) {
+        printf("%u ", b);
+    }
+    putchar('\n');
+    fclose(in);
+}
+```
+
+### Peringatan Portabilitas: Padding Struct & Endianness (`ch09-s08`)
+
+Menulis langsung `struct` atau angka multi-byte dari RAM ke file (`fwrite(&my_struct, sizeof my_struct, 1, fp)`) memang cepat, tetapi **tidak portabel antar arsitektur atau compiler**:
+1. **Struct Padding**: Compiler menyisipkan byte padding di dalam `struct`, dan aturan padding bisa berbeda antar compiler/arsitektur.
+2. **Endianness**: Nilai `uint16_t v = 0x1234` tersimpan terbalik di disk sebagai `34 12` pada CPU *little-endian* (x86-64/ARM64), sedangkan mesin *big-endian* menyimpannya `12 34`.
+
+Solusi profesional jika file biner atau paket jaringan harus terbaca lintas mesin adalah **serialisasi eksplisit**: tulis dan baca setiap field dalam urutan byte yang disepakati bersama (misalnya selalu *big-endian* / *network byte order*), atau pakai format standar seperti Protocol Buffers / CBOR.
+
+</TextbookLayer>
+
+<EndiannessVisualizer client:visible />
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch09-hexdump"
+  title="Menulis File Biner dan Mengecek Byte Little-Endian dengan hexdump -C"
+  goal="Melihat isi mentah file biner di disk dan membuktikan urutan byte little-endian x86-64."
+  filename="tulis_biner.c"
+  steps={[
+    "Buat file tulis_biner.c di ~/belajar-c lewat VS Code.",
+    "Kompilasi dan jalankan ./tulis_biner untuk menghasilkan angka.bin.",
+    "Inspeksi byte mentah angka.bin dengan perintah hexdump -C angka.bin."
+  ]}
+  starterCode={`#include <stdio.h>\n#include <stdint.h>\n\nint main(void)\n{\n    uint32_t nilai = 0x12345678;\n    FILE *fp = fopen("angka.bin", "wb");\n    if (fp == NULL) {\n        perror("fopen");\n        return 1;\n    }\n    fwrite(&nilai, sizeof nilai, 1, fp);\n    fclose(fp);\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 tulis_biner.c -o tulis_biner"
+  runCommand="./tulis_biner && hexdump -C angka.bin"
+  predictionPrompt="Saat uint32_t 0x12345678 ditulis langsung lewat fwrite() di WSL Ubuntu (x86-64), urutan 4 byte mana yang dicetak hexdump -C: '12 34 56 78' atau '78 56 34 12'?"
+  expectedOutput={`00000000  78 56 34 12                                       |xV4.|`}
+  explanation="Di mesin little-endian (x86-64), byte paling rendah nilainya (0x78) duduk di alamat terkecil, sehingga fwrite() menulis urutan byte mentah 78 56 34 12 ke disk."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch09-q1-fopen"
+  question="Kenapa wajib memeriksa pointer hasil fopen() terhadap NULL sebelum memanggil fgets() atau fgetc()?"
+  options={[
+    {
+      label: "Karena jika file gagal dibuka (tidak ada atau tidak punya izin), fopen() mengembalikan NULL, dan memakainya memicu undefined behavior / crash.",
+      feedback: "Tepat! Selalu cek if (fp == NULL) lalu laporkan ke stderr (mis. pakai perror) sebelum memakai stream tersebut."
+    },
+    {
+      label: "Karena fopen() mengembalikan NULL bila file ada tapi ukurannya 0 byte.",
+      feedback: "Salah. File kosong (0 byte) tetap berhasil dibuka dan mengembalikan pointer FILE* yang valid; fgetc() baru mengembalikan EOF saat dibaca."
+    },
+    {
+      label: "Karena tipe FILE* sama dengan char*.",
+      feedback: "Salah. FILE adalah struct status stream yang dikelola library standar."
+    }
+  ]}
+  correctIndex={0}
+/>

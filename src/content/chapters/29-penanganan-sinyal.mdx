@@ -1,0 +1,210 @@
+---
+bookId: "understanding-c"
+chapterId: "ch29"
+chapterNumber: 29
+slug: "29-penanganan-sinyal"
+title: "Penanganan Sinyal (Signal Handling)"
+originalTitle: "Signal Handling"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_2400_signal.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch28"]
+learningObjectives:
+  - "Memahami konsep signal sebagai interupsi asinkron dari OS atau proses sendiri (SIGINT, SIGSEGV, SIGTERM, SIGABRT, SIGFPE, SIGILL)."
+  - "Menggunakan signal() standar dengan SIG_IGN, SIG_DFL, atau handler kustom."
+  - "Membaca deklarasi prototipe fungsi signal() yang kompleks tanpa bingung."
+  - "Mematuhi batasan ketat di dalam signal handler (larangan printf/malloc, kewajiban volatile sig_atomic_t, serta keunggulan sigaction() di POSIX)."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Saat kamu menekan Ctrl+C untuk menghentikan program C yang sedang terjebak loop di terminal WSL, mengapa program bisa langsung menyela eksekusi—dan mengapa di dalam signal handler kita HARAM memanggil printf() atau malloc()?"
+/>
+
+<TextbookLayer sourceRef="ch29-intro" title="Sinyal di C Standar vs Sistem Operasi Nyata">
+
+Fungsi `signal()` di `<signal.h>` adalah bagian dari standar ISO C untuk bereaksi terhadap kejadian asinkron dari OS atau proses sendiri. Namun satu catatan penting sejak awal: untuk program produksi di Linux/WSL maupun macOS, API POSIX **`sigaction()`** jauh lebih handal karena semantik `signal()` klasik cukup sempit dan berbeda detail antar OS (di Windows sendiri tidak ada sinyal asinkron Unix murni; pustaka C Windows hanya meniru sebagiannya untuk konsol).
+
+<SourceFootnote id="ch29-fn001" label="Sinyal di Windows vs Unix">
+
+Unix/Linux memiliki infrastruktur pengiriman sinyal asinkron tingkat kernel, sedangkan C runtime di Windows hanya mengemulasikan sebagian sinyal standar (seperti `SIGINT` untuk console control handler) dengan cakupan terbatas.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Apa Itu Sinyal?
+<TextbookLayer sourceRef="ch29-s01" title="Daftar Sinyal Standar di <signal.h>">
+
+*Signal* adalah notifikasi interupsi yang dikirim ke proses oleh kernel OS, pengguna di terminal, atau program itu sendiri (misal via `raise()`). Enam sinyal resmi yang wajib dikenal di `<signal.h>` standar ISO C:
+
+| Sinyal | Makna |
+|---|---|
+| `SIGINT` | *Interrupt* — dipicu saat pengguna menekan `Ctrl+C` di terminal |
+| `SIGTERM` | Permintaan terminasi halus ke proses (sinyal default perintah `kill <pid>`) |
+| `SIGABRT` | Penghentian abnormal dari `abort()` atau gagalnya `assert()` |
+| `SIGSEGV` | *Segmentation Violation* (*segfault*) — akses memori ilegal/tidak terpetakan |
+| `SIGFPE` | Kesalahan aritmetika fatal (mis. pembagian integer dengan nol) |
+| `SIGILL` | *Illegal Instruction* — CPU menemui opcode instruksi mesin tidak sah |
+
+*(Linux sendiri menambah puluhan sinyal POSIX lain seperti `SIGKILL` dan `SIGSTOP` yang tidak bisa dicegat/diabaikan.)*
+
+</TextbookLayer>
+
+## Mengatur Perilaku Sinyal dengan `signal()`
+<TextbookLayer sourceRef="ch29-s02" title="SIG_IGN, SIG_DFL, dan Handler Kustom">
+
+Fungsi `signal(kode_sinyal, aksi)` menerima tiga macam nilai aksi:
+
+- `SIG_IGN`: mengabaikan sinyal tersebut (`signal(SIGINT, SIG_IGN);` membuat program kebal `Ctrl+C`—tentu tetap sediakan cara keluar normal seperti tekan Enter pada `fgets()`!).
+- `SIG_DFL`: mengembalikan aksi bawaan (*default*) sistem operasi.
+- Pointer ke fungsi *signal handler* buatan kita (`void handler(int signum)`).
+
+</TextbookLayer>
+
+## Menulis *Signal Handler* dan Membaca Prototipe `signal()`
+<TextbookLayer sourceRef="ch29-s03" title="Membongkar Signature Kompleks signal()">
+
+Prototipe resmi `signal()` di `<signal.h>` terkenal membingungkan mata:
+
+```c
+void (*signal(int sig, void (*func)(int)))(int);
+```
+
+Pecah menjadi dua bagian:
+
+1. **Parameter masuk**: `int sig` (kode sinyal) dan `void (*func)(int)` (pointer ke fungsi handler `void f(int)`).
+2. **Nilai balik**: seluruh sisa kulit luarnya `void (* ... )(int)` adalah tipe kembalian `signal()`—yaitu **pointer ke handler lama** yang terpasang sebelumnya (atau `SIG_ERR` bila gagal). Jika ditulis menggunakan `typedef`, prototipe itu jauh lebih manusiawi: `typedef void (*sighandler_t)(int); sighandler_t signal(int sig, sighandler_t func);`.
+
+Saat `Ctrl+C` masuk dan memanggil handler `signal()`, standar ISO C mengizinkan OS otomatis me-reset handler sinyal itu kembali ke `SIG_DFL` sebelum memanggil handler-mu ("perilaku *one-shot*")! Karena itu, trik klasik pada kode `signal()` sering memasang ulang `signal(SIGINT, handler);` atau langsung mengembalikan ke `SIG_DFL` agar `Ctrl+C` kedua benar-benar mematikan proses.
+
+</TextbookLayer>
+
+## Apa yang Sebenarnya Aman Dilakukan di Dalam Handler?
+<TextbookLayer sourceRef="ch29-s04" title="Aturan Ketat volatile sig_atomic_t dan Larangan Fungsi Standar">
+
+Aturan standar ISO C untuk kode di dalam *signal handler* amat ketat:
+
+- <BehaviorBadge type="ub" /> **Dilarang memanggil hampir semua fungsi pustaka standar C**, termasuk **`printf()`**, **`malloc()`**, **`free()`**, dan **`exit()`**!
+- **Dilarang membaca/menulis variabel statik/global biasa**, kecuali satu dari dua hal aman ini:
+  1. Operasi atomik *lock-free* (`<stdatomic.h>` dari C11).
+  2. Sekadar melakukan **assignment satu nilai** (`flag = 1;`) ke variabel bertipe **`volatile sig_atomic_t`**. (Bahkan `count++` harus dihindari di standar C murni karena melakukan baca + tambah + tulis!)
+
+<SourceFootnote id="ch29-fn002 ch29-fn003" label="Tentang sig_atomic_t dan volatile">
+
+Tipe integer `sig_atomic_t` (rentang minimal `-127..127` jika signed atau `0..255` jika unsigned, dicek via `SIG_ATOMIC_MIN`/`SIG_ATOMIC_MAX`) menjamin penulisan tunggalnya tidak terpotong di tengah oleh interupsi sinyal pada thread yang sama. Sementara qualifier `volatile` wajib dipasang supaya compiler optimizer (`-O2`) tidak mengira loop `while (!stop)` di `main()` selalu membaca nilai tetap dari register tanpa memeriksa RAM lagi!
+
+</SourceFootnote>
+
+Aturan emas pemrograman sinyal yang 100% bersih: **cukup ubah satu flag `volatile sig_atomic_t stop = 1;` di dalam handler, lalu kerjakan semua logika, `printf()`, `free()`, dan `exit()` di loop utama di luar handler.**
+
+```c
+#include <signal.h>
+#include <stdio.h>
+
+static volatile sig_atomic_t stop = 0;
+
+static void sigint_handler(int signum)
+{
+    (void)signum;
+    stop = 1; // HANYA assignment ke volatile sig_atomic_t
+}
+```
+
+</TextbookLayer>
+
+## Gunakan `sigaction()` untuk Kode Produksi Linux/POSIX
+<TextbookLayer sourceRef="ch29-s05" title="Mengapa signal() Ditinggalkan di Proyek Nyata">
+
+Pada sistem POSIX (Linux/WSL/macOS), selalu pilih **`sigaction()`**: ia menjamin handler tidak otomatis di-reset menjadi one-shot, memiliki perilaku seragam lintas distro, mengizinkan pemblokiran sinyal lain saat handler aktif, serta menjamin daftar fungsi *async-signal-safe* resmi seperti `write()`.
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Mengapa Memanggil printf() atau malloc() di Signal Handler Bisa Bikin Deadlock?"
+  assumptions="Linux glibc heap lock & stdio FILE* mutex; interupsi asinkron"
+>
+
+Saat sinyal datang, kernel membekukan program utamamu di instruksi mesin acak mana pun, menyimpan register ke stack, lalu langsung melompat mengeksekusi handler. Bayangkan tepat di mikrodetik itu program utamamu sedang berada *di tengah* `malloc()` atau `printf()` dan sedang memegang kunci mutex internal heap allocator atau `stdout`! Kalau handler ikut memanggil `malloc()`/`printf()`, ia menunggu selamanya kunci yang sedang dipegang oleh thread dirinya sendiri yang sedang dibekukan -> **deadlock total** atau struktur heap langsung korup!
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch29-signal-flag"
+  title="Menangkap Sinyal raise(SIGINT) dan Flag volatile sig_atomic_t Secara Aman"
+  goal="Mempraktikkan pola signal handler yang hanya menyetel flag volatile sig_atomic_t lalu menangani printf() dan keluar rapi di loop utama."
+  filename="uji_signal.c"
+  steps={[
+    "Buat berkas uji_signal.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan; program memicu sinyal sendiri via raise(SIGINT) agar bisa langsung diuji otomatis tanpa hang."
+  ]}
+  starterCode={`#include <signal.h>
+#include <stdio.h>
+
+static volatile sig_atomic_t got_interrupt = 0;
+
+static void handle_sig(int signum)
+{
+    (void)signum;
+    got_interrupt = 1; /* HANYA menulis 1 ke volatile sig_atomic_t (aman!) */
+}
+
+int main(void)
+{
+    if (signal(SIGINT, handle_sig) == SIG_ERR) {
+        perror("signal");
+        return 1;
+    }
+
+    for (int step = 1; step <= 5; step++) {
+        printf("Langkah %d berjalan...\\n", step);
+        if (step == 3) {
+            raise(SIGINT); /* Simulasikan sinyal masuk di langkah ke-3 */
+        }
+        if (got_interrupt) {
+            puts("Flag sinyal terdeteksi oleh main()! Berhenti dengan rapi.");
+            break;
+        }
+    }
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_signal.c -o uji_signal"
+  runCommand="./uji_signal"
+  predictionPrompt="Sampai langkah ke berapa loop for jalan sebelum main() mendeteksi got_interrupt == 1?"
+  expectedOutput={`Langkah 1 berjalan...
+Langkah 2 berjalan...
+Langkah 3 berjalan...
+Flag sinyal terdeteksi oleh main()! Berhenti dengan rapi.`}
+  explanation="Di step == 3, raise(SIGINT) memicu handle_sig(), menyalakan got_interrupt = 1 tanpa panggil printf() di dalam handler, lalu loop main() mendeteksinya dan berhenti bersih."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch29-q1-volatile"
+  question="Mengapa variabel global yang diubah di dalam signal handler wajib diberi qualifier volatile (seperti volatile sig_atomic_t)?"
+  options={[
+    {
+      label: "Supaya compiler tidak menyimpannya di cache register CPU dan selalu membaca ulang nilai terbarunya dari memori di setiap putaran loop main().",
+      feedback: "Benar! Tanpa volatile, optimizer -O2/-O3 mengira loop tidak mengubah flag tersebut sehingga membekukan nilainya di register dan main() tak pernah melihat perubahan dari signal handler."
+    },
+    {
+      label: "Supaya compiler otomatis menaruh variabel itu di memori heap.",
+      feedback: "Salah. volatile hanya melarang optimizer melewati pembacaan ulang memori; variabel global tetap tinggal di segmen data (.data/.bss)."
+    },
+    {
+      label: "Supaya signal handler boleh memanggil printf() dan free() dengan aman.",
+      feedback: "Salah. volatile sig_atomic_t tidak membuat printf()/free() menjadi async-signal-safe."
+    }
+  ]}
+  correctIndex={0}
+/>

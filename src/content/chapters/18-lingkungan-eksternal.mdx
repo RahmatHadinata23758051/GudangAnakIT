@@ -1,0 +1,352 @@
+---
+bookId: "understanding-c"
+chapterId: "ch18"
+chapterNumber: 18
+slug: "18-lingkungan-eksternal"
+title: "Lingkungan Luar Program"
+originalTitle: "The Outside Environment"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+sourceFile: "upstream/bgc/src/bgc_part_1400_env.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch07", "ch11"]
+learningObjectives:
+  - "Memahami bagaimana shell dan sistem operasi mengirim argumen baris perintah (argc dan argv) ke main()."
+  - "Menggunakan sifat argv[argc] == NULL dan aritmetika pointer pada char **argv."
+  - "Mengembalikan status keluar (exit status) yang bermakna ke shell memakai EXIT_SUCCESS, EXIT_FAILURE, dan aturan 8-bit Linux."
+  - "Membaca variabel lingkungan (environment variables) secara portabel memakai getenv() serta mengenal extern char **environ."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Waktu kamu mengetik ls -la /tmp di terminal WSL Ubuntu, program ls tidak pernah menunggu kamu mengisi scanf(). Dari mana string '-la' dan '/tmp' bisa tiba-tiba hadir di dalam program C sebelum baris pertama main() dijalankan?"
+/>
+
+<TextbookLayer sourceRef="ch18-intro" title="Program C dan Dunia di Luarnya">
+
+Program yang kamu kompilasi tidak hidup di ruang hampa. Saat kamu menjalankan `./prog` dari terminal, shell meminta sistem operasi menciptakan proses baru, memetakan biner ke memori, lalu menyiapkan saluran komunikasi awal dari luar program: **argumen baris perintah**, **status keluar (*exit status*)**, dan **variabel lingkungan (*environment variables*)**.
+
+</TextbookLayer>
+
+## Argumen Baris Perintah (*Command Line Arguments*)
+<TextbookLayer sourceRef="ch18-s01" title="Menangkap Input dari Terminal dengan argc dan argv">
+
+Banyak perkakas terminal menerima argumen langsung saat dipanggil—misalnya `gcc -Wall main.c -o app` atau `ls *.txt`.
+
+<SourceFootnote id="ch18-fn001" label="Perbedaan Shell Unix vs Windows dalam Ekspansi Wildcard">
+
+Di Linux/WSL (Bash, Zsh), shell terlebih dahulu memperluas pola wildcard seperti `*.txt` menjadi daftar berkas yang cocok sebelum mengirimkannya ke program. Sebaliknya, Windows klasik menyerahkan teks pola mentahnya ke program untuk diurai sendiri. Apa pun caranya, hasil akhirnya tetap masuk lewat mekanisme argumen baris perintah `main()`.
+
+</SourceFootnote>
+
+Untuk menerima argumen tersebut, `main()` memakai bentuk tanda tangan berparameter:
+
+```c
+#include <stdio.h>
+
+int main(int argc, char *argv[])
+{
+    for (int i = 0; i < argc; i++) {
+        printf("arg %d: %s\n", i, argv[i]);
+    }
+    return 0;
+}
+```
+
+Jika program dikompilasi menjadi `foo` dan dijalankan dengan `./foo satu dua tiga`, keluarannya adalah:
+
+```text
+arg 0: ./foo
+arg 1: satu
+arg 2: dua
+arg 3: tiga
+```
+
+Arti kedua parameter tersebut:
+
+- **`argc`** (*argument count*): jumlah total argumen, **termasuk nama programnya sendiri**.
+- **`argv`** (*argument vector*): array berisi pointer string (`char *`), di mana `argv[0]` berisi nama pemanggilan program dan argumen pengguna mulai di indeks `1` (`argv[1]` .. `argv[argc - 1]`).
+
+<SourceFootnote id="ch18-fn002" label="Konvensi Penamaan argc dan argv">
+
+Nama `argc` dan `argv` bukanlah kata kunci C—secara sintaks boleh diganti nama lain. Namun hampir seluruh programmer C di dunia memakai pasangan nama itu sebagai konvensi baku.
+
+</SourceFootnote>
+
+Sebagai contoh nyata, program penjumlah argumen CLI (`./add 10 30 5` -> `45`) cukup melakukan loop mulai dari indeks `1` (ingat gunakan `strtol()` di produksi untuk memvalidasi input bukan angka):
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(int argc, char **argv)
+{
+    int total = 0;
+
+    for (int i = 1; i < argc; i++) {
+        total += (int)strtol(argv[i], NULL, 10);
+    }
+
+    printf("%d\n", total);
+    return 0;
+}
+```
+
+<UnderTheHood
+  title="Bagaimana Kernel Linux Mengirim argv ke main()?"
+  assumptions="Linux x86-64 ELF, Bash shell, glibc _start runtime"
+>
+
+Saat kamu mengetik `./add 10 30 5`, Bash memanggil system call kernel `execve("./add", argv, envp)`. Kernel Linux menyalin seluruh string argumen dan variabel lingkungan beserta tabel pointer-nya ke puncak stack proses baru, lalu menutup daftar pointer dengan `NULL`. Sebelum `main()` dieksekusi, rutinitas startup C (`_start` dari `crt1.o`) membaca jumlah dan alamat dari stack lalu mengisinya ke register argumen System V ABI: `EDI = argc`, `RSI = argv`, barulah memanggil `main(argc, argv)`.
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+### Elemen Terakhir `argv`: `argv[argc]` Selalu `NULL`
+<TextbookLayer sourceRef="ch18-s02" title="Sentinel NULL di Akhir argv">
+
+Standar ISO C <BehaviorBadge type="iso" /> menjamin satu hal penting: array `argv` selalu diakhiri oleh pointer `NULL`, artinya **`argv[argc] == NULL`** selalu bernilai benar. Karena adanya penanda akhir ini, kita bisa menelusuri argumen tanpa bergantung pada penghitung `argc`.
+
+</TextbookLayer>
+
+### Penulisan Alternatif: `char **argv`
+<TextbookLayer sourceRef="ch18-s03" title="Memakai Pointer-to-Pointer pada argv">
+
+Karena parameter array otomatis meluruh menjadi pointer pada signature fungsi, `char *argv[]` identik persis dengan `char **argv` (pointer yang menunjuk ke elemen bertipe `char *`). Dengan jaminan `argv[argc] == NULL`, penelusuran argumen juga sering ditulis memakai aritmetika pointer langsung:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(int argc, char **argv)
+{
+    (void)argc; // Menekan peringatan -Wunused-parameter
+    int total = 0;
+
+    for (char **p = argv + 1; *p != NULL; p++) {
+        total += (int)strtol(*p, NULL, 10);
+    }
+
+    printf("%d\n", total);
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+### Catatan Praktis Mengenai `argc` dan `argv`
+<TextbookLayer sourceRef="ch18-s04" title="Sifat Implementasi dan Manipulasi argv">
+
+- Jika nama program tidak tersedia di lingkungan host, standar mengizinkan `argv[0]` berisi string kosong `""` (atau `argc == 0` dalam skenario pemanggilan khusus, jadi selalu waspadai `argc > 0` pada program yang sangat sensitif keamanan).
+- <BehaviorBadge type="impl" /> Sumber dan modifikasi string `argv` diizinkan selama tidak melebihi panjang buffer aslinya.
+- Di sistem mirip Unix, menimpa byte di `argv[0]` dengan string yang sama panjang atau lebih pendek terkadang mengubah tampilan nama proses pada utilitas `ps`—namun trik ini murni bergantung OS dan bukan jaminan standar C.
+
+<SourceFootnote id="ch18-fn003" label="Utilitas ps di Unix/Linux">
+
+`ps` (*Process Status*) menampilkan daftar proses yang berjalan beserta baris perintah yang memulainya dengan membaca data memori proses tersebut dari kernel (via `/proc/<pid>/cmdline` di Linux).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Status Keluar (*Exit Status*)
+<TextbookLayer sourceRef="ch18-s05" title="Melaporkan Sukses atau Gagal ke Shell Pemanggil">
+
+Mengapa `main()` mengembalikan `int`? Angka itu adalah **exit status** yang dikirim balik ke proses pemanggil (biasanya terminal/shell) saat program berakhir, supaya skrip pemanggil tahu apakah eksekusi sukses atau gagal.
+
+Standar C <BehaviorBadge type="standard" /> mengecualikan `main()` dari fungsi biasa: jika alur kode mencapai kurung tutup `}` fungsi `main()` tanpa `return`, compiler otomatis menyisipkan `return 0;` (hanya berlaku untuk `main()`). Untuk kejelasan niat, `<stdlib.h>` menyediakan dua makro standar:
+
+| Konstanta / Nilai | Makna Standar |
+|---|---|
+| `0` atau `EXIT_SUCCESS` | Program selesai tanpa kesalahan. |
+| `EXIT_FAILURE` | Program berhenti karena gagal / error (di Linux bernilai `1`). |
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(int argc, char **argv)
+{
+    if (argc != 3) {
+        fprintf(stderr, "Pemakaian: %s <x> <y>\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    printf("%ld\n", strtol(argv[1], NULL, 10) * strtol(argv[2], NULL, 10));
+    return EXIT_SUCCESS;
+}
+```
+
+Di Bash/Zsh terminal WSL, kamu dapat langsung memeriksa exit status perintah terakhir dengan `echo $?` (atau `$LASTEXITCODE` di PowerShell). Status inilah yang memungkinkan operator rantai shell seperti `gcc main.c -o app && ./app` hanya menjalankan `./app` jika kompilasi sebelumnya keluar membawa status `0`.
+
+<SourceFootnote id="ch18-fn004" label="Mengecek Exit Status di Berbagai Shell">
+
+Di Bash/Zsh gunakan `echo $?`, di Windows `cmd.exe` gunakan `echo %errorlevel%`, dan di PowerShell gunakan `$LASTEXITCODE`.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Rentang Nilai Exit Status di Unix/Linux
+<TextbookLayer sourceRef="ch18-s06" title="Pemotongan 8-Bit (0–255) di POSIX">
+
+Selain `0` dan `EXIT_FAILURE`, skrip Unix sering memakai angka `1`, `2`, `3`, dan seterusnya untuk membedakan jenis kesalahan. Namun ingat satu detail penting OS POSIX/Linux: kernel hanya meneruskan **8 bit terbawah (`status & 0xff`)** ke parent process melalui `waitpid()`, sehingga rentang kode keluar yang sah di shell Linux adalah `0` sampai `255`.
+
+<CommonMistake title="Mengembalikan return -1 ke Shell Linux">
+
+Jika program C keluar dengan `return -1;`, pola bit `-1` (`0xFFFFFFFF`) dipotong `& 0xff` oleh kernel—sehingga `echo $?` di Bash terbaca sebagai **`255`**, bukan `-1`! Untuk menghindari kebingungan dengan kode kesalahan shell cadangan, gunakan angka positif kecil (`1..125`).
+
+</CommonMistake>
+
+</TextbookLayer>
+
+## Variabel Lingkungan (*Environment Variables*)
+<TextbookLayer sourceRef="ch18-s07" title="Membaca Konfigurasi Luar Memakai getenv()">
+
+Setiap proses mewarisi satu set variabel lingkungan (*environment variables*) dari shell atau proses induknya dalam bentuk pasangan string `KUNCI=NILAI` (contohnya `HOME=/home/user`, `PATH=...`, `SHELL=/bin/bash`). Ketik `env` di terminal WSL untuk melihat seluruh daftarnya.
+
+Fungsi standar `<stdlib.h>` untuk membaca variabel ini adalah `getenv(const char *name)`. Ia mengembalikan pointer `char *` ke string nilainya, atau `NULL` bila variabel tidak disetel:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    const char *mode = getenv("APP_MODE");
+    if (mode == NULL) {
+        fprintf(stderr, "Variabel APP_MODE belum disetel.\n");
+        return EXIT_FAILURE;
+    }
+
+    printf("Mode aktif: %s\n", mode);
+    return EXIT_SUCCESS;
+}
+```
+
+Di Bash WSL, kamu dapat mengujinya sementara untuk satu eksekusi saja tanpa mengubah shell permanen dengan menuliskannya sebelum nama program: `APP_MODE=debug ./app` (atau simpan ke sesi dengan `export APP_MODE=debug`).
+
+<SourceFootnote id="ch18-fn005" label="Variabel Lingkungan Selalu Berupa String">
+
+Seluruh nilai environment variable masuk ke program sebagai teks (`char *`), meskipun isinya angka seperti `PORT=8080`. Jika butuh angka, konversi memakai `strtol()`. Selain itu, jangan memodifikasi langsung string yang dikembalikan `getenv()`.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Mengubah Variabel Lingkungan dari Dalam Kode
+<TextbookLayer sourceRef="ch18-s08" title="Ekstensi OS untuk Menulis Environment">
+
+Standar ISO C tidak mendefinisikan cara memodifikasi environment variable. Jika aplikasi Linux-mu perlu mengatur variabel untuk proses turunannya (*child processes*), POSIX (`<stdlib.h>` dengan feature test macro yang sesuai) menyediakan `setenv()`, `unsetenv()`, dan `putenv()`; di Windows tersedia `_putenv_s()`.
+
+<SourceFootnote id="ch18-fn006" label="Menyetel Variabel di Shell">
+
+Di Bash/Zsh gunakan `export NAMA=nilai`; di `cmd.exe` gunakan `set NAMA=nilai`; di PowerShell gunakan `$Env:NAMA="nilai"`.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Alternatif POSIX: `environ` dan Argumen Ketiga `main`
+<TextbookLayer sourceRef="ch18-s09" title="Menelusuri Seluruh Daftar Environment di Unix">
+
+`getenv()` menuntut kita tahu nama kuncinya terlebih dahulu. Apabila pada sistem Unix/Linux kamu ingin mengiterasi *seluruh* variabel lingkungan yang ada, POSIX menyediakan variabel eksternal global `extern char **environ;` (array string `"KEY=VALUE"` yang juga ditutup sentinel `NULL`):
+
+```c
+#include <stdio.h>
+
+extern char **environ; // Wajib extern dan persis bernama "environ"
+
+int main(void)
+{
+    for (char **p = environ; *p != NULL; p++) {
+        printf("%s\n", *p);
+    }
+    return 0;
+}
+```
+
+Beberapa sistem Unix juga menerima argumen ketiga non-standar pada `main`: `int main(int argc, char **argv, char **envp)`. Meski sering ditemui di tutorial keamanan/reverse engineering, bentuk `envp` di `main()` tidak dijamin standar ISO C maupun POSIX—gunakan `getenv()` untuk portabilitas maksimal, atau `extern char **environ` bila menelusuri seluruh entri di Linux/POSIX.
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch18-cli-env"
+  title="Membangun Kalkulator CLI Aman dengan strtol, Exit Status, dan env"
+  goal="Memvalidasi argc/argv tanpa atoi() yang diam-diam mengembalikan 0 pada input buruk, memeriksa exit status di Bash, dan membaca konfigurasi dari variabel lingkungan."
+  filename="cli_env.c"
+  steps={[
+    "Buat berkas cli_env.c di WSL ~/belajar-c.",
+    "Kompilasi, uji dengan input valid dan input kacau (misalnya 'abc'), lalu cek nilai echo $?.",
+    "Jalankan dengan prefix CALC_LABEL='Total' ./cli_env 15 27 untuk melihat efek getenv()."
+  ]}
+  starterCode={`#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(int argc, char **argv)
+{
+    if (argc != 3) {
+        fprintf(stderr, "Pemakaian: %s <angka1> <angka2>\\n", argc > 0 ? argv[0] : "prog");
+        return 2;
+    }
+
+    char *end1 = NULL, *end2 = NULL;
+    errno = 0;
+    long a = strtol(argv[1], &end1, 10);
+    long b = strtol(argv[2], &end2, 10);
+
+    if (errno != 0 || *argv[1] == '\\0' || *end1 != '\\0' || *argv[2] == '\\0' || *end2 != '\\0') {
+        fprintf(stderr, "Error: kedua argumen harus bilangan bulat valid.\\n");
+        return EXIT_FAILURE;
+    }
+
+    const char *label = getenv("CALC_LABEL");
+    if (label == NULL) {
+        label = "Hasil";
+    }
+
+    printf("%s: %ld\\n", label, a + b);
+    return EXIT_SUCCESS;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 cli_env.c -o cli_env"
+  runCommand="./cli_env 15 27; echo status=$?; CALC_LABEL='Total' ./cli_env 15 27; ./cli_env 15 abc; echo status=$?"
+  predictionPrompt="Berapa nilai status=$? pada eksekusi pertama dibanding eksekusi ketiga saat argumen kedua berisi 'abc'?"
+  expectedOutput={`Hasil: 42
+status=0
+Total: 42
+Error: kedua argumen harus bilangan bulat valid.
+status=1`}
+  explanation="strtol() mengecek apakah seluruh karakter valid lewat endptr. Begitu ketemu 'abc', konversi gagal dan program keluar membawa EXIT_FAILURE (1), bukan diam-diam mengembalikan 0."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch18-q1-argv-null"
+  question={'Jika kita menjalankan ./prog alpha beta, berapakah nilai argc dan apa isi argv[argc]?'}
+  options={[
+    {
+      label: "argc == 3 dan argv[3] == NULL",
+      feedback: "Benar! argv[0] adalah './prog', argv[1] adalah 'alpha', argv[2] adalah 'beta', dan standar C menjamin argv[argc] selalu NULL."
+    },
+    {
+      label: "argc == 2 dan argv[2] == 'beta'",
+      feedback: "Kurang tepat. Nama program di argv[0] ikut dihitung ke dalam argc, jadi ada 3 elemen argumen plus sentinel NULL di indeks 3."
+    },
+    {
+      label: "argc == 3 dan mengakses argv[3] selalu undefined behavior",
+      feedback: "Salah. Mengakses argv[3] (alias argv[argc]) sepenuhnya legal dan dijamin standar C berisi pointer NULL."
+    }
+  ]}
+  correctIndex={0}
+/>

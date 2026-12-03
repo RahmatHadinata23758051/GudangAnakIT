@@ -1,0 +1,198 @@
+---
+bookId: "understanding-c"
+chapterId: "ch26"
+chapterNumber: 26
+slug: "26-locale-internasionalisasi"
+title: "Locale dan Internasionalisasi"
+originalTitle: "Locale and Internationalization"
+part: "Bagian IV: Pointer Lanjutan, Bit & Teks"
+sourceFile: "upstream/bgc/src/bgc_part_2150_locale.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch21"]
+learningObjectives:
+  - "Memahami perbedaan locale bawaan 'C' dan locale lingkungan OS via setlocale(LC_ALL, \"\")."
+  - "Membaca aturan pemisah ribuan, desimal, dan simbol mata uang melalui struct lconv *localeconv()."
+  - "Menafsirkan array byte mon_grouping (termasuk nilai pengulang 0 dan batas CHAR_MAX)."
+  - "Memilih kategori spesifik (LC_CTYPE, LC_NUMERIC, LC_COLLATE, LC_TIME, LC_MONETARY) secara hati-hati."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question={'Kenapa strtod("3.14", NULL) atau printf("%f", 3.14) bisa tiba-tiba gagal membaca titik desimal—atau mencetak "3,14"—cuma gara-gara sebuah library memanggil setlocale(LC_ALL, "") di sistem bersetelan Indonesia atau Jerman?'}
+/>
+
+<TextbookLayer sourceRef="ch26-intro" title="Mengapa Locale Diperlukan di C">
+
+Aturan penulisan angka, tanggal, pengurutan abjad, dan mata uang berbeda di setiap negara: format AS (`en_US`) menulis `100,000.00`, sedangkan format Indonesia (`id_ID`) membalik titik dan komanya menjadi `100.000,00`. Sistem *locale* di C (`<locale.h>`) memungkinkan program menyesuaikan perilaku fungsi pustaka standar dengan konvensi regional sistem tempat ia berjalan—meski dalam praktiknya desain locale global C punya batas portabilitas dan risiko tersendiri.
+
+</TextbookLayer>
+
+## Mengatur Locale dengan `setlocale()`
+<TextbookLayer sourceRef="ch26-s01" title="Locale Bawaan 'C' vs Locale Sistem Lingkungan">
+
+Setiap program C selalu dimulai dalam **locale `"C"`** yang minimalis (hanya karakter dasar ASCII, titik `.` sebagai pemisah desimal, dan tanpa pengaturan mata uang lokal). Untuk menggantinya, gunakan `setlocale(kategori, nama_locale)` dari `<locale.h>`:
+
+- **`setlocale(LC_ALL, "")`**: cara paling portabel untuk membaca konfigurasi locale pengguna saat ini dari environment OS (seperti variabel `LANG` atau `LC_ALL` di Linux/WSL).
+- **`setlocale(LC_ALL, "C")`**: mengembalikan pengaturan ke locale standar minimal `"C"`.
+- **`setlocale(LC_ALL, "en_US.UTF-8")`**: <BehaviorBadge type="impl" /> nama spesifik bergantung OS—berhasil di Linux tertentu yang sudah men-generate locale tersebut, namun gagal atau mengembalikan `NULL` di sistem lain atau Windows.
+
+</TextbookLayer>
+
+## Membaca Pengaturan Mata Uang dan Angka (`localeconv()`)
+<TextbookLayer sourceRef="ch26-s02" title="Membedah struct lconv">
+
+Setelah `setlocale()` aktif, panggil `struct lconv *lc = localeconv();` untuk mendapatkan pointer ke struktur statis berisi seluruh aturan pemformatan angka dan mata uang pada locale tersebut.
+
+<SourceFootnote id="ch26-fn001" label="Asal Nama Konvensi Field">
+
+Awalan `_p_` menandakan *positive*, `_n_` menandakan *negative*, dan `int_` menandakan format internasional ISO 4217 (misalnya `"IDR "` atau `"USD "`).
+
+</SourceFootnote>
+
+Banyak field di `struct lconv` bertipe `char`, namun dipakai untuk menyimpan **integer kecil**, bukan huruf ASCII—dan `CHAR_MAX` (dari `<limits.h>`) menandakan bahwa data tersebut tidak tersedia pada locale aktif (seperti pada locale `"C"` bawaan).
+
+<SourceFootnote id="ch26-fn002" label="Kenapa Field Numerik Bertipe char?">
+
+Di C, `char` hanyalah integer 1-byte; di `struct lconv` ia dipakai menghemat ukuran struct untuk angka kecil seperti `0..4` atau sentinel `CHAR_MAX` (`127` pada signed char).
+
+</SourceFootnote>
+
+| Field | Makna |
+|---|---|
+| `char *mon_decimal_point` / `mon_thousands_sep` | Pemisah desimal (`"."` atau `","`) dan pemisah ribuan mata uang |
+| `char *mon_grouping` | Array byte panjang tiap kelompok digit sebelum tanda desimal |
+| `char *positive_sign` / `negative_sign` | Simbol tanda positif/negatif (`""` atau `"-"`) |
+| `char *currency_symbol` / `int_curr_symbol` | Simbol lokal (`"$"`, `"Rp"`) dan internasional (`"USD "`, `"IDR "`) |
+| `char frac_digits` / `int_frac_digits` | Jumlah digit pecahan di belakang koma (umumnya `2`) |
+| `char p_cs_precedes` / `n_cs_precedes` | `1` jika simbol mata uang ditaruh di depan angka, `0` jika di belakang |
+| `char p_sep_by_space` / `n_sep_by_space` | Aturan spasi antara simbol mata uang, tanda, dan angka (`0..2`) |
+| `char p_sign_posn` / `n_sign_posn` | Posisi tanda `+`/`-` relatif terhadap nilai & simbol mata uang (`0..4`) |
+
+*(Tersedia pula varian `int_p_*` dan `int_n_*` untuk format internasional masing-masing.)*
+
+</TextbookLayer>
+
+### Aturan `mon_grouping`: Mengelompokkan Digit Ribuan
+<TextbookLayer sourceRef="ch26-s03" title="Membaca Array Byte mon_grouping dari Kanan ke Kiri">
+
+Meski bertipe `char *`, `mon_grouping` **bukan string teks**, melainkan array byte integer kecil yang dibaca mulai dari digit paling kanan sebelum titik desimal ke arah kiri:
+
+- **`{3, 0}`** (atau string byte `"\x03"`): kelompok pertama 3 digit, lalu `0` (terminator NUL!) berarti **ulangi ukuran kelompok terakhir (3) selamanya ke kiri**—menghasilkan `100,000,000`.
+- **`{3, 2, 0}`** (`"\x03\x02"`): 3 digit pertama lalu 2 digit berulang ke kiri (sistem *lakh/crore* di India).
+- **`CHAR_MAX`**: berarti **berhenti mengelompokkan lebih jauh ke kiri** (`{3, 2, CHAR_MAX}` hanya memisahkan dua kelompok kanan; jika `CHAR_MAX` di indeks `[0]`, tidak ada pemisah ribuan sama sekali).
+
+</TextbookLayer>
+
+### Tabel Kode `sep_by_space` dan `sign_posn`
+<TextbookLayer sourceRef="ch26-s04" title="Aturan Spasi dan Letak Tanda Mata Uang">
+
+| Nilai `sep_by_space` | Efek Pemformatan |
+|---|---|
+| `0` | Tanpa spasi antara simbol mata uang dan angka (`$10`). |
+| `1` | Satu spasi memisahkan simbol mata uang (dan tanda jika menempel) dari angka. |
+| `2` | Spasi memisahkan tanda dengan simbol mata uang (jika berdampingan), atau tanda dengan angka. |
+
+| Nilai `sign_posn` | Letak Tanda (`positive_sign` / `negative_sign`) |
+|---|---|
+| `0` | Angka dan simbol dibungkus tanda kurung `(...)` untuk nilai negatif |
+| `1` | Tanda sebelum simbol dan angka (`-$10`) |
+| `2` | Tanda sesudah simbol dan angka (`$10-`) |
+| `3` | Tanda tepat di depan simbol mata uang |
+| `4` | Tanda tepat di belakang simbol mata uang (`$-10`) |
+
+</TextbookLayer>
+
+### Contoh Nilai Nyata `struct lconv` pada `en_US`
+<TextbookLayer sourceRef="ch26-s05" title="Menginspeksi Konfigurasi Lokal Nyata">
+
+Pada sistem `en_US`, `localeconv()` mengembalikan nilai seperti: `currency_symbol = "$"`, `mon_decimal_point = "."`, `mon_thousands_sep = ","`, `mon_grouping = [3, 0]`, `frac_digits = 2`, `p_cs_precedes = 1`, `p_sep_by_space = 0`, `p_sign_posn = 1`.
+
+</TextbookLayer>
+
+## Kategori Pelokalan Spesifik (`LC_*`)
+<TextbookLayer sourceRef="ch26-s06" title="Memilih Kategori Tertentu tanpa Mengubah Semuanya">
+
+Daripada mengubah seluruh perilaku lewat `LC_ALL`, kamu dapat menyetel kategori tertentu secara spesifik:
+
+| Kategori | Cakupan Pengaturan |
+|---|---|
+| `LC_ALL` | Mengatur seluruh kategori sekaligus |
+| `LC_CTYPE` | Klasifikasi huruf (`isalpha`, `toupper`) & konversi multibyte/UTF-8 (kecuali `isdigit`/`isxdigit`) |
+| `LC_NUMERIC` | Karakter titik desimal untuk `printf()`, `scanf()`, `strtod()` |
+| `LC_MONETARY` | Field mata uang di `localeconv()` |
+| `LC_COLLATE` | Aturan urutan kamus untuk `strcoll()` dan `strxfrm()` |
+| `LC_TIME` | Nama hari/bulan untuk `strftime()` dan `wcsftime()` |
+
+<CommonMistake title="Bahaya Mengubah LC_NUMERIC Global saat Mem-parsing JSON/CSV">
+
+`setlocale()` bersifat **global untuk seluruh proses** (dan tidak thread-safe saat diubah). Jika kamu memanggil `setlocale(LC_ALL, "")` di komputer dengan locale Indonesia atau Jerman, `LC_NUMERIC` ikut berubah memakai koma `","`! Akibatnya `strtod("3.14", ...)` di parser JSON atau konfigurasi langsung berhenti di angka `3`! Untuk mengaktifkan dukungan UTF-8 pada fungsi string/karakter tanpa merusak format angka parser, cukup panggil `setlocale(LC_CTYPE, "")`.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch26-locale"
+  title="Memeriksa Locale 'C' vs Locale Lingkungan Sistem & struct lconv di WSL"
+  goal={'Membandingkan output locale bawaan \'C\' dengan locale sistem via setlocale(LC_ALL, "") serta membaca struct lconv.'}
+  filename="uji_locale.c"
+  steps={[
+    "Buat berkas uji_locale.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan secara normal, lalu coba dengan LANG=C.UTF-8 ./uji_locale."
+  ]}
+  starterCode={`#include <limits.h>
+#include <locale.h>
+#include <stdio.h>
+
+int main(void)
+{
+    const char *orig = setlocale(LC_ALL, NULL);
+    printf("Locale awal bawaan: %s\\n", orig ? orig : "(null)");
+
+    const char *cur = setlocale(LC_ALL, "");
+    printf("Setelah setlocale(LC_ALL, \\\"\\\"): %s\\n", cur ? cur : "(gagal)");
+
+    struct lconv *lc = localeconv();
+    printf("decimal_point='%s', currency_symbol='%s', frac_digits=%d\\n",
+           lc->decimal_point, lc->currency_symbol,
+           lc->frac_digits == CHAR_MAX ? -1 : lc->frac_digits);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_locale.c -o uji_locale"
+  runCommand="./uji_locale"
+  predictionPrompt={'Apa nilai string locale awal sebelum setlocale(LC_ALL, "") dipanggil?'}
+  expectedOutput={`Locale awal bawaan: C
+Setelah setlocale(LC_ALL, ""): C.UTF-8 (atau en_US.UTF-8 sesuai LANG WSL kamu)
+decimal_point='.', currency_symbol='', frac_digits=-1`}
+  explanation={'Setiap program C selalu dimulai dalam locale minimal "C" sampai kamu eksplisit memanggil setlocale().'}
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch26-q1-mon"
+  question="Jika field mon_grouping pada struct lconv berisi deretan nilai byte [3, 0], bagaimana pengelompokan digit angka 10000000 ditampilkan?"
+  options={[
+    {
+      label: "10,000,000 — setiap kelompok dari kanan berisi 3 digit dan nilai 0 mengulangi ukuran 3 terus ke kiri.",
+      feedback: "Benar! Angka 3 pertama berarti 3 digit di kanan, dan 0 berarti ulangi ukuran kelompok terakhir (3) untuk semua kelompok berikutnya ke kiri."
+    },
+    {
+      label: "10000,000 — hanya mengelompokkan 3 digit paling kanan lalu berhenti.",
+      feedback: "Salah. Untuk berhenti mengelompokkan lebih jauh ke kiri, nilainya adalah CHAR_MAX, bukan 0."
+    },
+    {
+      label: "100,000,00 — pengelompokan dihitung dari digit paling kiri.",
+      feedback: "Salah. Array mon_grouping selalu dibaca mulai dari digit sebelah kiri tanda desimal bergerak ke arah kiri."
+    }
+  ]}
+  correctIndex={0}
+/>

@@ -1,0 +1,191 @@
+---
+bookId: "understanding-c"
+chapterId: "ch17"
+chapterNumber: 17
+slug: "17-proyek-multifile"
+title: "Proyek Multi-Berkas"
+originalTitle: "Multifile Projects"
+sourceFile: "upstream/bgc/src/bgc_part_1300_multifile.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+prerequisites: ["ch04", "ch16"]
+learningObjectives:
+  - "Memecah proyek C nyata menjadi berkas implementasi (.c) dan antarmuka header (.h)."
+  - "Menulis include guard (#ifndef ... #define ... #endif) pada setiap file header untuk mencegah deklarasi ganda atau siklus include."
+  - "Mengendalikan visibilitas simbol antar berkas memakai static dan extern."
+  - "Mengompilasi secara inkremental menjadi object file (.o) dengan gcc -c sebelum menautkannya."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<TextbookLayer sourceRef="ch17-s00" title="Dari Satu Berkas ke Proyek Terstruktur">
+
+Program mainan memang muat dalam satu berkas `main.c`, tetapi proyek nyata seperti kernel OS, server web, atau emulator dipecah menjadi puluhan hingga ribuan berkas `.c` dan `.h`. Bab ini membahas cara menyusun, melindungi header, dan mengompilasi proyek multi-berkas secara bersih dan cepat.
+
+</TextbookLayer>
+
+## Memisahkan Kode dengan Header (`.h`) dan Prototipe Fungsi
+<TextbookLayer sourceRef="ch17-s01" title="Mengapa File Header Diperlukan">
+
+Misalkan kita memindahkan fungsi `add()` ke berkas terpisah `bar.c`, sementara fungsi `main()` berada di `foo.c`:
+
+```c
+// Berkas bar.c
+int add(int x, int y)
+{
+    return x + y;
+}
+```
+
+```c
+// Berkas foo.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("%d\n", add(2, 3));
+    return 0;
+}
+```
+
+Kalau langsung kamu kompilasi dengan `gcc -Wall -Wextra foo.c bar.c -o foo`, GCC menolak (atau memberi peringatan keras pada standar klasik): `error: call to undeclared function 'add'`. Mengapa? Karena compiler C memproses setiap berkas `.c` (**translation unit**) secara terpisah! Saat mengompilasi `foo.c`, compiler belum mengintip `bar.c`, jadi ia tidak tahu apa parameter maupun tipe kembalian `add()`.
+
+Solusinya adalah memberi tahu `foo.c` tentang antarmuka `add()` lewat prototipe fungsi. Supaya kita tidak perlu mengetik ulang prototipe di setiap berkas yang butuh `add()`, kita simpan deklarasinya di file header pasangan bernama `bar.h`:
+
+```c
+// Berkas bar.h
+int add(int, int);
+```
+
+Lalu sertakan memakai tanda petik ganda (`"..."`) agar preprocessor mencarinya di direktori proyek kita terlebih dahulu (sedangkan kurung siku `<...>` untuk header standar sistem):
+
+```c
+// Berkas foo.c
+#include <stdio.h>
+#include "bar.h"
+
+int main(void)
+{
+    printf("%d\n", add(2, 3)); // 5!
+    return 0;
+}
+```
+
+Direktif `#include "bar.h"` bekerja sangat literal: preprocessor menyalin isi `bar.h` tepat di baris itu sebelum tahap kompilasi berjalan. Sekarang jalankan `gcc -Wall -Wextra foo.c bar.c -o foo`, lalu `./foo` mencetak `5`.
+
+</TextbookLayer>
+
+## Melindungi Header dari `#include` Berulang (*Include Guards*)
+<TextbookLayer sourceRef="ch17-s02" title="Mencegah Penyertaan Ganda dan Siklus Header">
+
+Pada proyek besar, header sering saling menyertakan header lain (`a.h` meng-include `config.h`, `b.h` juga meng-include `config.h`, lalu `main.c` meng-include keduanya). Akibat terburuknya:
+
+- Definisi `struct` atau `typedef` muncul dua kali dalam satu translation unit yang sama -> gagal kompilasi karena *redefinition error*.
+- Jika `a.h` meng-include `b.h` dan `b.h` balik meng-include `a.h`, preprocessor berputar dalam siklus tanpa ujung hingga batas kedalaman (`error: #include nested depth 200 exceeds maximum`).
+
+Solusi wajib untuk **setiap berkas header yang kamu buat** adalah membungkus seluruh isinya dengan **include guard**:
+
+```c
+// Berkas bar.h
+#ifndef BAR_H
+#define BAR_H
+
+int add(int, int);
+
+#endif // BAR_H
+```
+
+Cara kerjanya: pertama kali `bar.h` dibaca dalam satu unit kompilasi, makro `BAR_H` belum ada sehingga preprocessor masuk ke blok `#ifndef`, mendefinisikan `BAR_H`, dan meneruskan isinya ke compiler. Jika berkas yang sama ikut di-`#include` lagi lewat header lain, `BAR_H` sudah terdefinisi sehingga seluruh isinya langsung dilewati bersih.
+
+Konvensi penamaan: ubah nama file menjadi huruf kapital dan ganti titik menjadi underscore (`BAR_H`, `MATH_UTILS_H`). Hindari awalan satu underscore diikuti huruf kapital (`_BAR_H`) atau dua underscore (`__BAR_H`) karena nama-nama tersebut dicadangkan oleh standar ISO C <BehaviorBadge type="iso" /> untuk compiler dan library standar.
+
+<CommonMistake title="Jangan Pernah Menaruh Definisi Variabel Global atau Fungsi Non-Static di File .h">
+
+Header hanya boleh berisi **deklarasi** (`extern int status;`, prototipe fungsi, `typedef`, definisi `struct`, makro), bukan definisi variabel atau implementasi fungsi non-`static` biasa! Jika kamu menulis `int skor = 0;` di `bar.h` lalu meng-include-nya di `foo.c` dan `bar.c`, keduanya masing-masing lolos tahap kompilasi (karena include guard hanya melindungi *satu* `.c` pada satu waktu), namun **linker akan menolak keras dengan error `multiple definition of 'skor'`**.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+## Mengatur Visibilitas Lintas Berkas: `static` dan `extern`
+<TextbookLayer sourceRef="ch17-s03" title="Enkapsulasi Modul di C">
+
+Dengan proyek multi-berkas, konsep "privat vs publik" di C dibangun memakai dua kata kunci dari [Bab 16](/learn/c/16-qualifiers-dan-specifiers/):
+
+- **Publik (antarmuka modul)**: Deklarasikan prototipe fungsi dan variabel `extern` di `modul.h`, lalu definisikan tanpa `static` di `modul.c`.
+- **Privat (detail internal modul)**: Tandai fungsi pembantu maupun variabel state di `modul.c` dengan `static`. Simbol tersebut terisolasi di dalam `modul.c` sehingga tidak bentrok jika modul lain kebetulan punya fungsi pembantu bernama sama (seperti `helper()` atau `init()`).
+
+</TextbookLayer>
+
+## Kompilasi Terpisah Menggunakan Object Files (`.o`)
+<TextbookLayer sourceRef="ch17-s04" title="Mempercepat Build Proyek Besar dengan gcc -c">
+
+Meskipun praktis untuk proyek kecil, menjalankan `gcc foo.c bar.c -o foo` mengompilasi ulang seluruh berkas dari nol setiap kali ada perubahan satu baris di satu berkas. Pada proyek berisi ratusan atau ribuan berkas (seperti kernel Linux atau Git), mengompilasi C menjadi kode mesin cukup memakan waktu, sedangkan menggabungkan hasil kode mesin jauh lebih cepat.
+
+Proses build dipecah menjadi dua fase menggunakan flag `-c` (*compile without linking*):
+
+```bash
+# Fase 1: Kompilasi tiap berkas .c menjadi object file (.o di Unix, .obj di Windows)
+gcc -Wall -Wextra -std=c17 -c foo.c   # menghasilkan foo.o
+gcc -Wall -Wextra -std=c17 -c bar.c   # menghasilkan bar.o
+
+# Fase 2: Tautkan (link) seluruh object file menjadi executable utuh
+gcc foo.o bar.o -o foo
+```
+
+Keuntungan nyatanya terlihat ketika kamu mengedit `bar.c` tanpa mengubah `bar.h`: cukup jalankan ulang `gcc -c bar.c` dan tautkan ulang `gcc foo.o bar.o -o foo`! Berkas `foo.c` (serta 999 berkas lain yang tidak berubah) tidak perlu dikompilasi ulang. Tools otomatisasi build seperti `make` dan `CMake` membandingkan stempel waktu berkas `.c`/`.h` vs `.o` untuk melakukan langkah inkremental ini secara otomatis.
+
+<UnderTheHood title="Apa Isi Berkas Object File (.o)?">
+
+Berkas `foo.o` sudah berupa format ELF *relocatable object* berisi instruksi mesin x86-64 yang sesungguhnya, tetapi **alamat panggilan ke fungsi eksternal seperti `add` atau `printf` masih dibiarkan kosong dengan tabel relokasi** (*relocation entries*). Saat fase linking berjalan, program `ld` (linker) mencari simbol `add` yang diekspor dari `bar.o` dan simbol `printf` dari pustaka standar C (`libc`), mencocokkan semuanya, lalu menambal alamat lompatan asli ke dalam executable final `foo`. Kamu bisa melihat tabel simbol di `foo.o` langsung di WSL memakai perintah `nm foo.o` (`U add` = *undefined* butuh dicari, `T main` = *defined* di segmen teks/kode).
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch17-multifile"
+  title="Membangun Proyek Multi-File dengan Object Files (.o) di WSL"
+  goal="Memisahkan deklarasi header (math_utils.h), implementasi (math_utils.c), dan pemanggil (main.c), lalu mengompilasinya terpisah pakai -c."
+  filename="main.c, math_utils.c, math_utils.h"
+  steps={[
+    "Buat tiga berkas di ~/belajar-c/multifile: math_utils.h (dengan include guard MATH_UTILS_H), math_utils.c, dan main.c.",
+    "Kompilasi masing-masing .c menjadi .o memakai gcc -Wall -Wextra -std=c17 -c.",
+    "Tautkan (link) main.o dan math_utils.o menjadi executable app.",
+    "Jalankan ./app."
+  ]}
+  starterCode={`// math_utils.h\n#ifndef MATH_UTILS_H\n#define MATH_UTILS_H\nint kuadrat(int x);\n#endif\n\n// math_utils.c\n#include "math_utils.h"\nint kuadrat(int x) { return x * x; }\n\n// main.c\n#include <stdio.h>\n#include "math_utils.h"\nint main(void) { printf("7^2 = %d\\n", kuadrat(7)); return 0; }`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -c math_utils.c && gcc -Wall -Wextra -std=c17 -c main.c && gcc main.o math_utils.o -o app"
+  runCommand="./app"
+  predictionPrompt="Kalau nanti kamu mengubah isi fungsi kuadrat() di math_utils.c tanpa mengubah math_utils.h, berkas .o mana yang wajib dikompilasi ulang?"
+  expectedOutput={`7^2 = 49`}
+  explanation="Hanya math_utils.c yang perlu dikompilasi ulang jadi math_utils.o, lalu ditautkan ulang dengan main.o yang lama. Itulah kunci kecepatan build proyek C berskala besar."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch17-q1-guard"
+  question="Apa fungsi utama blok #ifndef BAR_H ... #define BAR_H ... #endif di dalam file header bar.h?"
+  options={[
+    {
+      label: "Mencegah isi header diproses lebih dari sekali dalam satu translation unit apabila bar.h di-#include berkali-kali.",
+      feedback: "Benar! Pada #include pertama, BAR_H belum didefinisikan sehingga isi header diproses dan BAR_H didefinisikan; pada #include berikutnya di unit kompilasi yang sama, preprocessor melewati seluruh bloknya."
+    },
+    {
+      label: "Menghubungkan bar.h ke pustaka standar secara otomatis.",
+      feedback: "Salah. Include guard hanya mekanisme preprocessor untuk mencegah penyertaan ganda."
+    },
+    {
+      label: "Membuat fungsi di bar.c menjadi static.",
+      feedback: "Salah. Include guard bekerja pada level preprocessor teks sebelum kompilasi."
+    }
+  ]}
+  correctIndex={0}
+/>

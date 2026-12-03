@@ -1,0 +1,221 @@
+---
+bookId: "understanding-c"
+chapterId: "ch22"
+chapterNumber: 22
+slug: "22-enum"
+title: "Tipe Enumerasi: enum"
+originalTitle: "Enumerated Types: `enum`"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+sourceFile: "upstream/bgc/src/bgc_part_1800_enum.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch10", "ch14"]
+learningObjectives:
+  - "Memahami keunggulan enum dibanding #define untuk himpunan konstanta integer yang saling terkait."
+  - "Menguasai penomoran otomatis enum, penetapan nilai manual/duplikat, dan trailing comma."
+  - "Memahami aturan scope enumerator di C serta batas type safety enum."
+  - "Mendeklarasikan named enum, typedef enum, dan enum C23 berdasar tipe tetap."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Kalau #define STATE_IDLE 0 dan enum { STATE_IDLE }; sama-sama menggantikan STATE_IDLE dengan angka integer 0, mengapa saat debugging di GDB kita jauh lebih nyaman melihat enum?"
+/>
+
+<TextbookLayer sourceRef="ch22-intro" title="Mengapa Menggunakan enum daripada #define">
+
+Di luar `#define` dan variabel `const`, C menyediakan **`enum`** (*enumeration*) untuk mengelompokkan sekumpulan konstanta bilangan bulat konstan (*enumerator*) di bawah satu konsep logis:
+
+```c
+enum {
+    SATU = 1,
+    DUA  = 2
+};
+```
+
+Mengapa `enum` sering lebih disukai daripada deretan `#define` untuk status, kode error, atau jenis paket?
+
+- **Bertipe & Scoped**: Nama enumerator mengikuti aturan scope C biasa (bukan substitusi teks global preprocessor).
+- **Ramah Debugger & Compiler**: Karena simbol `enum` dipertahankan sampai tahap kompilasi (tidak lenyap di preprocessor seperti `#define`), debugger seperti GDB menampilkan nama simbolnya (`STATE_IDLE`), dan GCC dapat memperingatkan (`-Wswitch`) jika ada anggota `enum` yang lupa ditangani dalam `switch`.
+- **Konstanta Kompilasi Sejati**: Setiap anggota enumerator bertipe `int` konstan—dapat langsung dipakai sebagai label `case` atau ukuran array tetap.
+
+</TextbookLayer>
+
+## Cara Kerja `enum`
+### Penomoran Otomatis dan Override Nilai
+<TextbookLayer sourceRef="ch22-s01 ch22-s02" title="Aturan Nilai Anggota Enum">
+
+Jika kamu tidak menuliskan nilai, anggota pertama otomatis dimulai dari **`0`** dan setiap anggota berikutnya bertambah **`+1`**:
+
+```c
+enum {
+    KAYU,  // 0
+    BATU,  // 1
+    BESI,  // 2
+    EMAS   // 3
+};
+```
+
+Kamu bebas mengatur nilai eksplisit (termasuk bilangan negatif atau nilai duplikat), dan anggota tanpa nilai sesudahnya selalu melanjutkan `+1` dari anggota tepat di atasnya:
+
+```c
+enum {
+    A,     // 0
+    B,     // 1
+    C = 4, // 4
+    D,     // 5
+    E = 2, // 2 (boleh mundur atau sama dengan anggota lain)
+    F      // 3
+};
+```
+
+</TextbookLayer>
+
+### Koma Penutup (*Trailing Commas*)
+<TextbookLayer sourceRef="ch22-s03" title="Koma Setelah Anggota Terakhir">
+
+Sejak C99 <BehaviorBadge type="iso" />, koma setelah item terakhir dalam daftar `enum` diizinkan:
+
+```c
+enum {
+    MERAH = 1,
+    HIJAU = 2,
+    BIRU  = 3, // Sah sejak C99; mempermudah git diff saat menambah baris baru
+};
+```
+
+</TextbookLayer>
+
+### Scope Enumerator
+<TextbookLayer sourceRef="ch22-s04" title="Cakupan Nama Anggota Enum">
+
+`enum` mengikuti aturan scope C biasa: jika didefinisikan di *file scope* (lazimnya di file header `.h`), ia terlihat di seluruh translation unit; jika di dalam blok `{ ... }`, ia hanya hidup di dalam blok tersebut.
+
+<CommonMistake title="Nama Anggota Enum Bocor ke Scope Induk">
+
+Berbeda dari `enum class` di C++ atau `enum` di Rust, anggota `enum` di C **tidak hidup di namespace terpisah**! Jika dalam satu scope yang sama ada dua `enum` yang sama-sama memiliki anggota bernama `NONE`, compiler menolak karena bentrok (*redeclaration of enumerator*). Itulah sebabnya kode C profesional memakai awalan (*prefix*) konsisten, misalnya `ERR_NONE` dan `MODE_NONE`.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+### Konvensi Gaya Penulisan
+<TextbookLayer sourceRef="ch22-s05" title="Konvensi Penamaan Idiomatik">
+
+Konvensi standar C adalah menamai anggota `enum` dengan huruf kapital semua dan underscore (`ERR_INVALID_ARG`, `TOK_IDENTIFIER`), sedangkan nama tag tipenya memakai huruf kecil (`enum token_type`).
+
+</TextbookLayer>
+
+## `enum` sebagai Tipe Data
+<TextbookLayer sourceRef="ch22-s06" title="Named enum, Typedef, dan Batas Type Safety di C">
+
+Dengan menambahkan nama tag, `enum` berfungsi layaknya tipe baru—sama seperti `struct`:
+
+```c
+enum sumber_daya {
+    RES_KAYU,
+    RES_BATU,
+    RES_BESI
+};
+
+enum sumber_daya r = RES_BESI;
+if (r == RES_BESI) {
+    // ...
+}
+```
+
+Kamu juga bisa membungkusnya dengan `typedef` (atau langsung mendeklarasikan variabel setelah kurung tutup `enum`, meski lebih jarang dipakai):
+
+```c
+typedef enum {
+    RES_KAYU,
+    RES_BATU,
+    RES_BESI
+} sumber_daya_t;
+
+sumber_daya_t r = RES_KAYU;
+```
+
+Namun ingat satu catatan penting dari standar C <BehaviorBadge type="standard" />: **C tidak menegakkan type-safety seketat C++/Rust untuk `enum`**. Secara internal `enum` tetap bertipe integer, sehingga menugaskan `enum sumber_daya r = 999;` atau membandingkan dua `enum` berbeda sering kali lolos kompilasi (atau sekadar memberi warning ringan jika flag ketat aktif). Tetap gunakan `enum` sebagai dokumentasi tipe niat yang jelas sekaligus memanfaatkan warning `-Wswitch` dari compiler.
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Ukuran Variabel enum di Memori Bersifat Implementation-Defined"
+  assumptions="GCC x86-64 Linux; standar ISO C99/C17/C23"
+>
+
+Menurut standar C, setiap *konstanta enumerator* (`RES_KAYU`, `RES_BESI`) bertipe `int`. Namun tipe integer dasar untuk *variabel* `enum sumber_daya r` bersifat <BehaviorBadge type="impl" /> **implementation-defined**—GCC di Linux x86-64 biasanya memilih `unsigned int` atau `int` (4 byte) tergantung ada tidaknya nilai negatif, kecuali dikompilasi dengan flag `-fshort-enums` (sering dipakai di sistem embedded ARM agar menghemat RAM menjadi 1–2 byte!). Standar C23 akhirnya memperkenalkan sintaks `enum sumber_daya : uint8_t` agar ukuran memori `enum` dapat dikunci secara portabel.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch22-enum"
+  title="Menguji Penomoran Enum, Peringatan switch -Wswitch, dan sizeof"
+  goal="Melihat bagaimana GCC mendeteksi cabang enum yang terlewat di dalam switch serta memeriksa nilai dan ukuran enum di memori."
+  filename="uji_enum.c"
+  steps={[
+    "Buat berkas uji_enum.c di ~/belajar-c.",
+    "Kompilasi dengan -Wall dan amati peringatannya jika kamu sengaja menghapus satu case di switch."
+  ]}
+  starterCode={`#include <stdio.h>
+
+enum status {
+    ST_OK = 0,
+    ST_BUSY,
+    ST_RETRY = 10,
+    ST_FAIL
+};
+
+int main(void)
+{
+    enum status s = ST_FAIL;
+    printf("ST_OK=%d, ST_BUSY=%d, ST_RETRY=%d, ST_FAIL=%d\\n",
+           ST_OK, ST_BUSY, ST_RETRY, ST_FAIL);
+    printf("sizeof(enum status) = %zu byte\\n", sizeof s);
+
+    switch (s) {
+        case ST_OK:    puts("Selesai"); break;
+        case ST_BUSY:  puts("Sedang sibuk"); break;
+        case ST_RETRY: puts("Ulangi"); break;
+        case ST_FAIL:  puts("Gagal total"); break;
+    }
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_enum.c -o uji_enum"
+  runCommand="./uji_enum"
+  predictionPrompt="Berapakah nilai ST_BUSY dan ST_FAIL jika ST_RETRY diset manual ke 10?"
+  expectedOutput={`ST_OK=0, ST_BUSY=1, ST_RETRY=10, ST_FAIL=11
+sizeof(enum status) = 4 byte
+Gagal total`}
+  explanation="Enumerator selalu bertambah +1 dari anggota sebelumnya: setelah ST_OK=0 adalah ST_BUSY=1, dan setelah ST_RETRY=10 adalah ST_FAIL=11."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch22-q1-values"
+  question="Pada enum { A = 5, B, C = 2, D };, berapakah nilai D?"
+  options={[
+    {
+      label: "3",
+      feedback: "Benar! A=5, B=6, C diset ulang ke 2, maka D melanjutkan +1 dari 2 sehingga bernilai 3."
+    },
+    {
+      label: "7",
+      feedback: "Salah. Penomoran melanjutkan dari elemen tepat sebelumnya (C = 2), bukan nilai maksimum sebelumnya."
+    },
+    {
+      label: "Error kompilasi karena mundur dari 6 ke 2",
+      feedback: "Salah. C memperbolehkan nilai menurun maupun duplikat di dalam enum."
+    }
+  ]}
+  correctIndex={0}
+/>

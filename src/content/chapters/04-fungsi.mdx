@@ -1,0 +1,212 @@
+---
+bookId: "understanding-c"
+chapterId: "ch04"
+chapterNumber: 4
+slug: "04-fungsi"
+title: "Fungsi"
+originalTitle: "Functions"
+sourceFile: "upstream/bgc/src/bgc_part_0300_functions.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian I: Pengantar & Dasar C"
+prerequisites: ["ch03"]
+learningObjectives:
+  - "Mendeklarasikan dan mendefinisikan fungsi dengan tipe nilai kembalian serta tipe parameter yang jelas."
+  - "Memahami mekanisme pass-by-value dan bagaimana salinan argumen hidup di dalam stack frame fungsi."
+  - "Menulis function prototype dengan benar serta membedakan () dan (void) sebelum dan sesudah C23."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import CompanionLayer from "@/components/learning/CompanionLayer.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { StackFrameSim } from "@/components/visualizers/StackFrameSim";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kalau kamu mengirim variabel i ke fungsi tambah_satu(i) yang di dalamnya menjalankan a++, kenapa nilai i di main() tetap tidak berubah?">
+
+  Tebak dulu sebelum baca penjelasannya: saat fungsi dipanggil di memori, apakah fungsi penerima menyentuh lokasi memori `i` milik `main()`, atau ia dibuatkan salinan di tempat terpisah?
+
+</OpeningQuestion>
+
+## Anatomi Fungsi di Bahasa C
+<TextbookLayer sourceRef="ch04-s00" title="Anatomi Fungsi">
+
+Fungsi membagi program menjadi potongan logika yang bisa dipanggil ulang. Di C, aturan dasarnya tegas: **tipe nilai kembalian (*return type*) dan tipe setiap parameter harus ditulis eksplisit** agar compiler bisa mengecek kecocokan tipe data sebelum program dijalankan.
+
+Contoh fungsi sederhana yang menerima satu `int` lalu mengembalikan `int`:
+
+```c
+#include <stdio.h>
+
+// Definisi fungsi: menerima salinan 'n', mengembalikan n + 1
+int tambah_satu(int n)
+{
+    return n + 1;
+}
+
+int main(void)
+{
+    int i = 10;
+    int hasil = tambah_satu(i);  // Pemanggilan fungsi
+
+    printf("i + 1 = %d\n", hasil);  // Mencetak: i + 1 = 11
+}
+```
+
+Tiga bagian penting dari deklarasi `int tambah_satu(int n)`:
+- **`int` di paling kiri**: tipe data yang dikembalikan oleh pernyataan `return`.
+- **`tambah_satu`**: nama fungsi.
+- **`(int n)`**: daftar parameter beserta tipenya.
+
+Jika sebuah fungsi **tidak menerima parameter**, tulis `(void)` di dalam kurung. Jika fungsi **tidak mengembalikan nilai apa pun**, taruh `void` sebagai *return type*-nya:
+
+```c
+void sapa(void)
+{
+    printf("Halo dari dalam fungsi!\n");
+}
+```
+
+Perhatikan juga `main()`: sebenarnya `main()` adalah fungsi biasa yang mengembalikan `int` (kode exit ke sistem operasi) dan di contoh ini tidak menerima argumen (`void`).
+
+</TextbookLayer>
+
+## Mengirim Argumen: *Pass by Value*
+<TextbookLayer sourceRef="ch04-s01" title="Pass by Value">
+
+Inilah aturan paling mendasar tentang fungsi di bahasa C—dan memahami aturan ini akan membuat materi pointer di bab berikutnya langsung masuk akal:
+
+**Di bahasa C, seluruh argumen fungsi selalu dikirim sebagai salinan (*pass by value*), tanpa pengecualian.**
+
+Saat kamu memanggil `fungsi(i)`, C tidak mengirimkan variabel `i` aslinya. Compiler menghitung nilai ekspresi argumen tersebut, lalu **menyalin nilainya** ke variabel parameter lokal milik fungsi penerima. Artinya, parameter hanyalah fotokopian yang berdiri sendiri di ruang memori fungsi penerima.
+
+Perhatikan contoh klasik berikut—apa yang akan tercetak?
+
+```c
+#include <stdio.h>
+
+void coba_naikkan(int a)
+{
+    a++;  // Hanya mengubah salinan lokal 'a' milik coba_naikkan()!
+}
+
+int main(void)
+{
+    int i = 10;
+
+    coba_naikkan(i);
+
+    printf("i = %d\n", i);  // Outputnya TETAP 10, bukan 11!
+}
+```
+
+Urutan yang terjadi di memori:
+1. Di `main()`, variabel lokal `i` bernilai `10`.
+2. Saat `coba_naikkan(i)` dipanggil, angka `10` disalin ke parameter baru `a` milik `coba_naikkan()`. Jadi `i` dan `a` berada di dua alamat memori berbeda.
+3. Baris `a++` mengubah `a` menjadi `11`, sementara `i` di `main()` tidak tersentuh sama sekali.
+4. Saat `coba_naikkan()` selesai dan kembali ke `main()`, seluruh ruang lokal milik `coba_naikkan()` (termasuk `a`) dilepas. Di `main()`, `i` masih tetap `10`.
+
+Itulah kenapa kalau ingin mengubah hasil perhitungan di luar fungsi, kamu harus menampung nilai `return` (seperti `hasil = tambah_satu(i);`), atau mengirimkan **alamat memori variabel** (`pointer`)—yang akan kita bahas tuntas di [Bab 5: Pointer](/learn/c/05-pointer/).
+
+</TextbookLayer>
+
+<StackFrameSim client:visible />
+
+<UnderTheHood title="Bagaimana Parameter & Stack Frame Bekerja di Linux x86-64?" assumptions="Linux x86-64, System V AMD64 ABI, GCC -O0 -g">
+
+Di arsitektur x86-64 Linux, hingga 6 argumen integer/pointer pertama dikirim lewat register CPU (`RDI`, `RSI`, `RDX`, `RCX`, `R8`, `R9`). Saat masuk ke fungsi penerima dalam mode debug (`-O0`), CPU menyalin nilai register itu ke slot lokal di *stack frame* fungsi tersebut.
+
+Alamat variabel `i` di stack frame `main()` tidak pernah dikirim—hanya salinan angkanya (`10`). Begitu fungsi selesai, stack pointer (`RSP`) dikembalikan ke posisi semula sehingga ruang parameter `a` otomatis berakhir masa pakainya.
+
+</UnderTheHood>
+
+## *Function Prototype*: Memanggil Fungsi Sebelum Definisinya
+<TextbookLayer sourceRef="ch04-s02" title="Function Prototype">
+
+Compiler C membaca file dari atas ke bawah. Jika `main()` memanggil fungsi `hitung()` yang definisinya baru ditulis di bagian bawah file, compiler tidak tahu berapa parameter `hitung()` dan apa tipe kembaliannya, sehingga kompilasi bisa gagal atau memberi warning keras.
+
+Solusinya adalah **function prototype**: cukup tulis baris header fungsinya di bagian atas file, diakhiri titik koma `;`:
+
+```c
+#include <stdio.h>
+
+int hitung(void);  // Function prototype (deklarasi awal)
+
+int main(void)
+{
+    int x = hitung();   // Sah! Compiler sudah tahu bentuk hitung()
+    printf("%d\n", x);
+}
+
+int hitung(void)        // Definisi lengkap diletakkan di bawah
+{
+    return 3490;
+}
+```
+
+Inilah alasan kenapa selama ini kita bisa memanggil `printf()` tanpa menulis definisinya: prototipe fungsi `printf()` sudah tersimpan di dalam file header `<stdio.h>` yang kita sertakan lewat `#include <stdio.h>`.
+
+Catatan: sebelum standar C99, fungsi yang belum dideklarasikan di atas sempat dianggap otomatis bertipe `int` (*implicit declaration*). Di C modern (C99 ke atas), fitur lama itu sudah dihapus dan dilarang.
+
+</TextbookLayer>
+
+## Perbedaan `foo()` dan `foo(void)`
+<TextbookLayer sourceRef="ch04-s03" title="Daftar Parameter Kosong: () vs (void)">
+
+Kalau sebuah fungsi tidak membutuhkan argumen, mungkin kamu tergoda menulis `int foo();`. Hati-hati—sebelum standar **C23**, `foo()` dan `foo(void)` punya arti yang berbeda jauh!
+
+- **`int foo(void);`**: Tegas menyatakan fungsi ini **menerima nol parameter**. Jika kamu tidak sengaja memanggil `foo(123)`, compiler langsung menolaknya sebagai error.
+- **`int foo();` (pra-C23)**: Pada prototipe atau *forward declaration*, kurung kosong berarti *"jumlah dan tipe parameternya belum disebutkan"*, sehingga compiler **mematikan pemeriksaan argumen** saat `foo(...)` dipanggil!
+
+Mulai standar **C23**, aturan itu akhirnya dirapikan: `foo()` dan `foo(void)` sekarang bermakna sama persis (nol parameter). Namun karena masih banyak proyek memakai `-std=c11` atau `-std=c17`, biasakan selalu menulis `(void)` secara eksplisit untuk fungsi tanpa parameter agar tetap aman di semua compiler. Mengirim argumen ke fungsi yang definisinya tidak menerima parameter berujung pada <BehaviorBadge type="ub" /> *undefined behavior*.
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch04-stack-gdb"
+  title="Mengamati Alamat Stack Frame yang Berbeda di GDB & Terminal"
+  goal="Membuktikan langsung bahwa parameter fungsi menempati alamat memori yang terpisah dari variabel argumen di main()."
+  filename="pass_by_value.c"
+  steps={[
+    "Buat file pass_by_value.c di ~/belajar-c dengan kode di bawah.",
+    "Kompilasi pakai flag -g agar simbol debug terbaca oleh GDB.",
+    "Jalankan ./pass_by_value dan perhatikan bahwa alamat &i dan &a berbeda.",
+    "Eksplorasi tambahan: buka gdb -q ./pass_by_value, jalankan 'b increment', 'run', lalu ketik 'bt' (backtrace) untuk melihat dua stack frame aktif."
+  ]}
+  starterCode={`#include <stdio.h>\n\nvoid increment(int a)\n{\n    printf("Di dalam increment, alamat a = %p, nilai a = %d\\n", (void *)&a, a);\n    a++;\n    printf("Setelah a++, nilai a = %d\\n", a);\n}\n\nint main(void)\n{\n    int i = 10;\n    printf("Di main, alamat i = %p, nilai i = %d\\n", (void *)&i, i);\n    increment(i);\n    printf("Kembali di main, nilai i = %d\\n", i);\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -g pass_by_value.c -o pass_by_value"
+  runCommand="./pass_by_value"
+  predictionPrompt="Apakah alamat memori &a di dalam increment() akan sama persis dengan alamat &i di dalam main()?"
+  expectedOutput={`Di main, alamat i = 0x7ffd..., nilai i = 10\nDi dalam increment, alamat a = 0x7ffd..., nilai a = 10\nSetelah a++, nilai a = 11\nKembali di main, nilai i = 10`}
+  explanation="Alamat &a berbeda dari &i karena parameter a dialokasikan di stack frame baru milik increment(), terpisah dari stack frame main()."
+  explorationQuestions={[
+    "Di mesin x86-64 WSL-mu, apakah alamat &a lebih kecil atau lebih besar daripada &i?",
+    "Kenapa perubahan pada a tidak pernah berdampak ke i setelah increment() selesai?"
+  ]}
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch04-q1-prototype"
+  question="Kenapa menulis int foo(void); lebih aman ketimbang int foo(); saat memakai standar C99/C11/C17?"
+  options={[
+    {
+      label: "Karena int foo(void) adalah prototype yang memeriksa argumen, sedangkan int foo() sebelum C23 mematikan pemeriksaan jumlah dan tipe argumen.",
+      feedback: "Tepat! Sebelum C23, kurung kosong pada deklarasi berarti daftar parameter tidak ditentukan, sehingga panggilan salah seperti foo(1, 2) bisa lolos tanpa dicegah."
+    },
+    {
+      label: "Karena int foo() hanya boleh dipakai untuk fungsi rekursif.",
+      feedback: "Salah. Rekursi tidak ada hubungannya dengan parameter list kosong."
+    },
+    {
+      label: "Karena int foo(void) membuat fungsi tidak bisa mengembalikan nilai.",
+      feedback: "Salah. Tipe kembalian ditentukan oleh 'int' di sebelah kiri nama fungsi, sedangkan '(void)' menentukan daftar parameternya."
+    }
+  ]}
+  correctIndex={0}
+/>

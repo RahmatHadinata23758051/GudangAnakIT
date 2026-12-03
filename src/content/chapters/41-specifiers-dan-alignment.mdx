@@ -1,0 +1,219 @@
+---
+bookId: "understanding-c"
+chapterId: "ch41"
+chapterNumber: 41
+slug: "41-specifiers-dan-alignment"
+title: "Function Specifiers, Alignment Specifiers & Operators"
+originalTitle: "Function Specifiers, Alignment Specifiers/Operators"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_3500_noreturn_align.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch20", "ch39"]
+learningObjectives:
+  - "Memahami function specifier inline dan alasan static inline jauh lebih aman ketimbang inline polos pada aturan linkage C."
+  - "Menggunakan noreturn (_Noreturn) untuk menandai fungsi yang tidak pernah kembali ke pemanggil (seperti exit/abort)."
+  - "Menggunakan alignment specifier alignas (_Alignas) dan operator alignof (_Alignof) beserta max_align_t."
+  - "Mengenal fungsi C23 memalignment() untuk memeriksa perataan alamat void * secara dinamis di runtime."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Kenapa menulis inline polos di depan sebuah fungsi pada file .c sering memicu error linker 'undefined reference' saat optimasi dimatikan (-O0)—dan bagaimana membuktikan perataan alamat 64-byte memakai alignas dan alignof?"
+/>
+
+<TextbookLayer sourceRef="ch41-intro" title="Melengkapi Fitur Spesifier Fungsi dan Alignment C Modern">
+
+Bab penutup ini merangkum empat fitur tingkat sistem di standar C modern (C99–C23): penentu fungsi **`inline`** dan **`noreturn`**, serta penentu dan operator perataan memori **`alignas`**, **`alignof`**, dan **`memalignment()`**.
+
+</TextbookLayer>
+
+## *Function Specifiers*
+<TextbookLayer sourceRef="ch41-s01" title="Petunjuk Optimasi & Kontrol Alur pada Fungsi">
+
+*Function specifier* memberi petunjuk tambahan kepada compiler mengenai cara panggilan fungsi dibangkitkan atau apakah fungsi tersebut pernah mengembalikan eksekusi ke pemanggilnya.
+
+</TextbookLayer>
+
+### `inline` dan Aturan Linkage C (`static inline` vs `extern inline`)
+<TextbookLayer sourceRef="ch41-s02" title="Menghindari Error Linker dari Aturan Unik inline C99">
+
+Menandai fungsi kecil dengan `inline` memberi saran ke compiler untuk menyisipkan tubuh fungsi langsung ke titik pemanggilan (*inlining*) demi menghilangkan overhead instruksi `call`/`ret`.
+
+Dua pegangan praktis di dunia nyata:
+
+1. Di dalam **satu berkas `.c`**, kamu hampir tidak pernah perlu menulis `inline`—compiler modern dengan `-O2` sudah otomatis meng-*inline* fungsi kecil (terutama fungsi `static`).
+2. Jika ingin meletakkan fungsi pembantu kecil **di dalam berkas header `.h`** agar bisa di-`#include` oleh banyak berkas `.c`, **selalu tulis `static inline`**!
+
+```c
+// Di dalam helper.h:
+static inline int add_fast(int x, int y)
+{
+    return x + y;
+}
+```
+
+Mengapa harus `static inline` dan bukan `inline` polos? Karena aturan linkage `inline` di C99 berbeda jauh dari C++! Jika kamu menulis `inline int add(int x, int y) { ... }` tanpa `static` atau `extern`, itu hanya menjadi *inline definition* lokal yang **tidak memancarkan simbol ke linker**. Begitu dikompilasi pada `-O0` (di mana compiler memilih tidak melakukan inlining), linker langsung meledak dengan **`undefined reference to 'add'`**—kecuali kamu menyediakan satu definisi `extern inline int add(...)` di tepat satu berkas `.c` lain!
+
+<SourceFootnote id="ch41-fn001" label="Perbedaan Perilaku -O0 vs -O2">
+
+Saat dikompilasi dengan `-O2`, compiler langsung menggantikan panggilan `add(1, 2)` dengan konstanta `3` sehingga linker tidak pernah dimintai simbol eksternal `add`; bug linkage baru muncul saat mode debug `-O0`!
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### `noreturn` / `_Noreturn` (C11 / C23)
+<TextbookLayer sourceRef="ch41-s03" title="Menandai Fungsi yang Selalu Mengakhiri atau Melompati Alur">
+
+Menandai fungsi dengan `_Noreturn` (atau makro `noreturn` dari `<stdnoreturn.h>` sejak C11, dan atribut `[[noreturn]]` di C23) memberi tahu compiler bahwa fungsi tersebut **tidak pernah kembali ke pemanggilnya** (misalnya karena memanggil `exit()`, `abort()`, `longjmp()`, atau berputar dalam infinite loop permanen—persis seperti deklarasi resmi `exit()` dan `abort()`):
+
+```c
+#include <stdlib.h>
+#include <stdnoreturn.h>
+
+noreturn void fatal_error(const char *msg)
+{
+    perror(msg);
+    exit(EXIT_FAILURE);
+}
+```
+
+Manfaatnya: compiler dapat membuang kode cleanup tak berguna sesudah pemanggilan `fatal_error()`, serta berhenti memperingatkan `control reaches end of non-void function` pada pemanggil. <BehaviorBadge type="ub" /> Menandai fungsi sebagai `noreturn` tetapi membiarkannya benar-benar mencapai `return` atau kurung tutup `}` adalah **undefined behavior** (compiler modern akan langsung memperingatkannya).
+
+</TextbookLayer>
+
+## *Alignment Specifiers* dan Operator
+<TextbookLayer sourceRef="ch41-s04" title="Memahami Perataan Alamat Memori">
+
+Seperti telah kita lihat pada padding `struct` di [Bab 20](/learn/c/20-struct-lanjutan/), setiap tipe menuntut alamat kelipatan tertentu di RAM (*alignment*). Kebutuhan mengatur alignment secara manual muncul saat menulis memory allocator kustom, driver DMA, instruksi vektor SIMD AVX, atau menghindari konflik cache antar core CPU.
+
+</TextbookLayer>
+
+### `alignas` / `_Alignas`
+<TextbookLayer sourceRef="ch41-s05" title="Memaksa Perataan Alamat Lebih Ketat pada Variabel">
+
+Mulai C11 tersedia specifier `_Alignas` (dan makro **`alignas`** di `<stdalign.h>`, yang menjadi kata kunci resmi sejak C23). Kamu dapat memaksa alamat suatu variabel atau field struct mengikuti alignment tipe lain atau angka pangkat dua tertentu:
+
+```c
+#include <stdalign.h>
+#include <stddef.h>
+
+char alignas(int) c1;          // Alamat kelipatan alignof(int) (4 byte)
+char alignas(64) cache_line;   // Alamat kelipatan 64 byte (1 cache line x86-64!)
+char alignas(max_align_t) c2;  // Alignment fundamental terketat tipe standar
+```
+
+</TextbookLayer>
+
+### `alignof` / `_Alignof`
+<TextbookLayer sourceRef="ch41-s06" title="Memeriksa Syarat Alignment Tipe Data saat Compile Time">
+
+Jika `sizeof(T)` mengukur ukuran tipe dalam byte, operator **`alignof(T)`** (`_Alignof` di `<stdalign.h>` / keyword di C23) mengembalikan kelipatan alamat byte yang dibutuhkan tipe `T` (`size_t`) pada waktu kompilasi:
+
+```c
+printf("char:%zu short:%zu int:%zu long:%zu double:%zu max_align_t:%zu\n",
+       alignof(char), alignof(short), alignof(int),
+       alignof(long), alignof(double), alignof(max_align_t));
+// x86-64 Linux: char:1 short:2 int:4 long:8 double:8 max_align_t:16
+```
+
+</TextbookLayer>
+
+## Memeriksa Alignment Pointer saat Runtime: `memalignment()` (C23)
+<TextbookLayer sourceRef="ch41-s07" title="Validasi Perataan void * di Allocator dan Parser Biner">
+
+<BehaviorBadge type="standard" /> Diperkenalkan pada **C23** (`<stdlib.h>`, didukung compiler/library C23 terbaru seperti GCC 14+/glibc modern): `alignof` hanya mengetahui syarat statik sebuah tipe, sedangkan **`memalignment(const void *p)`** mengecek **saat runtime** kelipatan pangkat dua terbesar yang dipenuhi oleh alamat pointer mentah `p` (mengembalikan `0` jika `p == NULL`):
+
+```c
+void proses_cepat(void *p)
+{
+    if (memalignment(p) >= alignof(_Atomic int)) {
+        _Atomic int *ai = p;
+        // Aman mengakses sebagai _Atomic int
+    } else {
+        puts("Alamat pointer kurang rata untuk _Atomic int!");
+    }
+}
+```
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Mengapa alignas(64) Dipakai untuk Mencegah False Sharing di Multi-Core CPU?"
+  assumptions="x86-64 L1 Data Cache (64-byte cache line)"
+>
+
+Setiap kali core CPU membaca satu `int` 4-byte dari RAM, ia tidak menarik 4 byte saja—melainkan memuat satu blok penuh sebesar **64 byte** bernama *cache line*! Jika dua thread di dua core berbeda sibuk memperbarui dua variabel terpisah (`counterA` dan `counterB`) yang kebetulan bersebelahan di dalam satu cache line 64-byte yang sama, kedua core saling membatalkan kepemilikan cache line bolak-balik (*false sharing*), menjatuhkan throughput hingga puluhan kali lipat! Cukup tulis `alignas(64) atomic_int counterA; alignas(64) atomic_int counterB;` agar masing-masing menempati cache line terpisah.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch41-align"
+  title="Mengamati Alamat Nyata alignas(64) dan Hasil alignof() di WSL x86-64"
+  goal="Membuktikan bahwa variabel dengan alignas(64) selalu diletakkan GCC di alamat memori kelipatan 0x40 (akhiran 00, 40, 80, atau C0)."
+  filename="uji_align.c"
+  steps={[
+    "Buat berkas uji_align.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan untuk melihat alignof tiap tipe sekaligus bukti alamat alignas(64) habis dibagi 64."
+  ]}
+  starterCode={`#include <stdalign.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+int main(void)
+{
+    alignas(64) int cache_aligned_a = 1;
+    alignas(64) int cache_aligned_b = 2;
+
+    printf("alignof(int)=%zu, alignof(double)=%zu, alignof(max_align_t)=%zu\\n",
+           alignof(int), alignof(double), alignof(max_align_t));
+    printf("&cache_aligned_a = %p (mod 64 == %zu)\\n",
+           (void *)&cache_aligned_a, (size_t)((uintptr_t)&cache_aligned_a % 64));
+    printf("&cache_aligned_b = %p (mod 64 == %zu)\\n",
+           (void *)&cache_aligned_b, (size_t)((uintptr_t)&cache_aligned_b % 64));
+    printf("Jarak byte antara a dan b = %td byte\\n",
+           (char *)&cache_aligned_a > (char *)&cache_aligned_b
+               ? (char *)&cache_aligned_a - (char *)&cache_aligned_b
+               : (char *)&cache_aligned_b - (char *)&cache_aligned_a);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_align.c -o uji_align"
+  runCommand="./uji_align"
+  predictionPrompt="Berapa sisa bagi alamat &cache_aligned_a dibagi 64 (mod 64), dan minimal berapa byte jarak antara a dan b?"
+  expectedOutput={`alignof(int)=4, alignof(double)=8, alignof(max_align_t)=16
+&cache_aligned_a = 0x... (mod 64 == 0)
+&cache_aligned_b = 0x... (mod 64 == 0)
+Jarak byte antara a dan b = 64 byte`}
+  explanation="alignas(64) memaksa GCC meratakan posisi stack supaya alamat kedua variabel selalu habis dibagi 64 (mod 64 == 0) dan tinggal di dua cache line 64-byte terpisah."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch41-q1-inline"
+  question="Mengapa fungsi pembantu kecil yang diletakkan di file header .h sebaiknya ditulis sebagai static inline?"
+  options={[
+    {
+      label: "Karena static memberi internal linkage ke tiap file .c sehingga banyak file yang meng-include header tidak bentrok multiple definition atau error undefined reference.",
+      feedback: "Benar! static inline membuat fungsi bisa didefinisikan langsung di header tanpa bentrokan simbol linker baik saat -O0 maupun -O2."
+    },
+    {
+      label: "Karena tanpa static, compiler dilarang melakukan inlining sama sekali.",
+      feedback: "Salah. inline polos tetap boleh di-inline saat optimasi nyala; masalahnya justru muncul di aturan linkage kalau compiler memutuskan tidak meng-inline."
+    },
+    {
+      label: "Karena static inline membuat fungsi dipanggil lebih cepat lewat memori heap.",
+      feedback: "Salah. Fungsi tinggal di segmen kode (.text), bukan heap."
+    }
+  ]}
+  correctIndex={0}
+/>

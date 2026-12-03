@@ -1,0 +1,229 @@
+---
+bookId: "understanding-c"
+chapterId: "ch30"
+chapterNumber: 30
+slug: "30-variable-length-arrays"
+title: "Variable-Length Arrays (VLA)"
+originalTitle: "Variable-Length Arrays (VLAs)"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_2500_vla.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch06", "ch12"]
+learningObjectives:
+  - "Mendeklarasikan VLA 1D maupun multidimensi yang ukurannya ditentukan variabel saat runtime."
+  - "Memahami bahwa sizeof pada VLA dievaluasi saat runtime, bukan compile time."
+  - "Mengirim VLA 1D dan 2D ke fungsi beserta notasi prototipe [*]."
+  - "Memahami batasan VLA (dilarang static/file scope, tanpa initializer list, ukuran membeku pada typedef)."
+  - "Mengerti alasan keamanan stack overflow mengapa VLA dilarang di kernel Linux dan memakai trik aman Pointer-to-VLA + malloc()."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Kalau Variable-Length Array (int v[n];) bisa menciptakan array berukuran dinamis tanpa malloc() dan free(), mengapa Linus Torvalds melarang keras fitur ini di dalam kode kernel Linux?"
+/>
+
+<TextbookLayer sourceRef="ch30-intro" title="Array Berukuran Dinamis dan Status Standarnya">
+
+Diperkenalkan di C99 dan kemudian diturunkan menjadi **fitur opsional** sejak C11/C17 (<BehaviorBadge type="standard" /> dicek melalui makro `__STDC_NO_VLA__ == 1` jika compiler tidak mendukungnya), *Variable-Length Array* (VLA) memungkinkan ukuran array ditentukan lewat variabel atau ekspresi saat runtime—bahkan menjadi sangat berguna pada parameter matriks 2D! GCC dan Clang di Linux mendukungnya secara bawaan, walau penggunaannya untuk alokasi stack besar sangat dihindari di kode sistem kritis.
+
+</TextbookLayer>
+
+## Dasar-Dasar VLA
+<TextbookLayer sourceRef="ch30-s01" title="Deklarasi dan Batasan VLA">
+
+Alih-alih konstanta mati `int v[10];`, panjang VLA ditulis memakai variabel yang nilainya dihitung saat runtime:
+
+```c
+int n = ambil_ukuran_input();
+int v[n]; // Ukuran dikunci sesuai nilai n saat baris ini dieksekusi
+```
+
+Penting diluruskan: "variable-length" bukan berarti array ini bisa melar-susut setelah dibuat (seperti `realloc()` atau `std::vector`). Begitu baris `int v[n];` dilewati, ukurannya terkunci permanen sepanjang scope bloknya!
+
+Empat aturan keras VLA:
+
+1. Tidak boleh dideklarasikan di *file scope* (global) atau dengan `static` (karena umurnya otomatis di stack, bukan di segmen data statis).
+2. Tidak boleh memakai daftar nilai awal `= {1, 2, 3}` (hanya `{}` kosong mulai diizinkan di C23).
+3. <BehaviorBadge type="ub" /> Menentukan ukuran nol atau negatif (`n <= 0`) adalah **undefined behavior**!
+
+<SourceFootnote id="ch30-fn001" label="Kenapa VLA Tidak Bisa Static/Global?">
+
+Objek `static` dan global disiapkan ukurannya oleh linker sebelum program berjalan, sedangkan ukuran VLA baru diketahui saat stack frame dieksekusi.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## `sizeof` pada VLA: Dievaluasi saat Runtime!
+<TextbookLayer sourceRef="ch30-s02" title="Mengukur VLA dengan sizeof">
+
+Untuk tipe biasa, `sizeof` selalu konstanta waktu-kompilasi. Khusus pada VLA, **`sizeof v` dievaluasi saat runtime**! Meski begitu, rumus jumlah elemen `sizeof v / sizeof v[0]` maupun indeks `v[i]` dan aritmetika pointer tetap bekerja persis seperti array biasa. (Hati-hati bila menulis `sizeof(int [x++])`: ekspresi dimensi di dalam `sizeof` tipe VLA akan ikut dieksekusi!)
+
+</TextbookLayer>
+
+## VLA Multidimensi dan Mengirimnya ke Fungsi
+<TextbookLayer sourceRef="ch30-s03" title="Mendeklarasikan Matriks Dinamis 2D/3D">
+
+VLA membolehkan dimensi baris, kolom, atau keduanya memakai variabel (`int grid[rows][cols];`) sambil tetap menjaga tata letak kontigu *row-major* di RAM, diakses lewat `grid[r][c]`.
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch30-s04" title="VLA 1-Dimensi di Parameter Fungsi dan Prototipe [*]">
+
+Untuk array 1D, VLA meluruh (*decay*) menjadi pointer ke elemen pertamanya (`int *v`), sama seperti array biasa. Kamu bisa mendokumentasikan ketergantungan panjangnya di signature fungsi (`void sum(int n, int v[n])`), asalkan parameter `n` muncul lebih dulu! Dalam deklarasi *prototipe* tanpa nama variabel, gunakan tanda bintang **`[*]`**:
+
+```c
+void proses(int, int v[*]); // Menandakan v adalah VLA di prototipe
+```
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch30-s05" title="Keunggulan Nyata: VLA 2D dengan Jumlah Kolom Dinamis">
+
+Di Bab 6, mengirim array 2D biasa memaksa kita meng-hardcode lebar kolom (`int m[][7]`). Dengan VLA, parameter lebar kolom bisa dinamis mengikuti variabel:
+
+```c
+void print_matrix(int h, int w, int m[h][w])
+{
+    for (int r = 0; r < h; r++) {
+        for (int c = 0; c < w; c++) printf("%2d ", m[r][c]);
+        putchar('\n');
+    }
+}
+```
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch30-s06" title="VLA Multidimensi Parsial">
+
+Kamu bebas mencampur dimensi variabel dan konstanta tetap, misalnya `void print_records(int count, int rec[count][5])` jika setiap baris selalu memiliki tepat 5 kolom tetap.
+
+</TextbookLayer>
+
+## Kompatibilitas VLA dengan Array Biasa & `typedef`
+<TextbookLayer sourceRef="ch30-s07" title="Saling Bertukar Argumen antara Array Tetap dan VLA">
+
+Karena tata letak memori array tetap dan VLA identik, fungsi yang menerima `int m[h][w]` sah menerima array biasa `int a[3][5]` maupun VLA `int b[h][w]` selama dimensinya cocok (<BehaviorBadge type="ub" /> mengirim dimensi yang tidak sesuai adalah **undefined behavior**).
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch30-s08" title="typedef Membekukan Ukuran VLA Seketika">
+
+Jika kamu membuat `typedef int vec[w];`, ukuran `vec` langsung dievaluasi dan **dibekukan permanen** memakai nilai `w` tepat pada momen baris `typedef` itu dieksekusi—mengubah `w` setelahnya tidak mengubah panjang `vec`!
+
+</TextbookLayer>
+
+## Batasan Lompatan (`goto` / `longjmp`) & Kontroversi Keamanan VLA
+<TextbookLayer sourceRef="ch30-s09" title="Larangan goto Masuk ke Scope VLA">
+
+Compiler melarang `goto` melompat dari luar langsung melewati baris deklarasi VLA ke titik tempat VLA tersebut berada di scope yang sama. Selain itu, melompat keluar memakai `longjmp()` pada implementasi yang menyimpan VLA di heap secara internal berisiko membocorkan memori.
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch30-s10" title="Mengapa Kernel Linux Melarang VLA dan Alternatif Amannya">
+
+Ada empat alasan utama kenapa VLA stack dihindari di sistem produksi kritis (dan ditolak oleh MSVC serta dilarang di kernel Linux):
+
+1. **Risiko *Stack Overflow* tanpa penangan error**: `malloc()` mengembalikan `NULL` kalau gagal; sebaliknya, `int buf[n];` langsung menggeser pointer stack secara buta—jika `n` besar atau hasil input jahat (atau `n <= 0`), program langsung menghantam guard page dan crash `SIGSEGV` (*stack clash* exploit)!
+2. **Overhead instruksi**: perlu aritmetika perkalian indeks dan penyesuaian stack pointer dinamis di setiap pemanggilan fungsi.
+3. **Portabilitas terbatas**: tidak didukung penuh di semua compiler non-POSIX (mis. MSVC).
+
+<UnderTheHood
+  title="Pointer-to-VLA + malloc(): Ambil Enaknya VLA Tanpa Risiko Stack Overflow"
+  assumptions="GCC x86-64 (C99/C17/C23); Stack frame vs Heap allocation"
+>
+
+Saat kamu menulis `int a[n];` di fungsi, GCC langsung memanipulasi register `RSP` (*Stack Pointer*) saat runtime (`sub %rax, %rsp`). Solusi paling elegan yang dipakai engineer sistem untuk tetap mendapat sintaks matriks 2D bersih `mat[r][c]` secara dinamis **tanpa membahayakan stack** adalah menggabungkan **pointer ke tipe VLA** dengan `malloc()` (sejak C23 tipe array terparameterisasi seperti ini tetap dijamin di seluruh compiler modern):
+
+`int (*mat)[cols] = malloc((size_t)rows * sizeof *mat);`
+
+Di stack hanya memakai 8 byte untuk satu pointer, kapasitas heap jauh lebih besar, kegagalan bisa dicek dengan `if (mat == NULL)`, dan akses elemen tetap sesederhana `mat[r][c]`!
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch30-vla-heap"
+  title="Membandingkan VLA Stack vs Pointer-to-VLA di Heap pada WSL"
+  goal="Membuktikan runtime sizeof pada VLA dan mempraktikkan pola aman pointer-to-VLA alokasi heap untuk matriks berdimensi dinamis."
+  filename="uji_vla.c"
+  steps={[
+    "Buat berkas uji_vla.c di WSL ~/belajar-c.",
+    "Kompilasi pakai -Wall -Wextra -std=c17 lalu amati hasil runtime sizeof serta akses 2D heap_mat[r][c]."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <stdlib.h>
+
+static void print_grid(size_t rows, size_t cols, int g[rows][cols])
+{
+    for (size_t r = 0; r < rows; r++) {
+        for (size_t c = 0; c < cols; c++) {
+            printf("%3d ", g[r][c]);
+        }
+        putchar('\\n');
+    }
+}
+
+int main(void)
+{
+    size_t rows = 3, cols = 4;
+
+    /* VLA kecil di stack untuk demo runtime sizeof */
+    int stack_vla[rows];
+    printf("sizeof(stack_vla) saat runtime = %zu byte (%zu elemen)\\n",
+           sizeof stack_vla, sizeof stack_vla / sizeof stack_vla[0]);
+
+    /* Pola aman: Pointer-to-VLA dialokasikan di heap! */
+    int (*heap_mat)[cols] = malloc(rows * sizeof *heap_mat);
+    if (heap_mat == NULL) return 1;
+
+    for (size_t r = 0; r < rows; r++) {
+        for (size_t c = 0; c < cols; c++) {
+            heap_mat[r][c] = (int)((r + 1) * (c + 1));
+        }
+    }
+
+    print_grid(rows, cols, heap_mat);
+    free(heap_mat);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_vla.c -o uji_vla"
+  runCommand="./uji_vla"
+  predictionPrompt="Berapa hasil sizeof(stack_vla) pada contoh di atas (ingat rows = 3) dan apa keuntungan memakai int (*heap_mat)[cols] = malloc(...) ketimbang bikin matriks langsung di stack?"
+  expectedOutput={`sizeof(stack_vla) saat runtime = 12 byte (3 elemen)
+  1   2   3   4 
+  2   4   6   8 
+  3   6   9  12 `}
+  explanation="Di kode di atas rows = 3, jadi sizeof(stack_vla) adalah 12 byte (3 * 4). Pointer-to-VLA tidak memakan ruang stack besar dan hasilnya tetap bisa diperiksa != NULL setelah malloc()."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch30-q1-typedef"
+  question="Kalau kita menulis: int n = 4; typedef int vec[n]; n = 10; vec a;, ada berapa elemen di array a?"
+  options={[
+    {
+      label: "4 elemen — karena ukuran di dalam typedef langsung dievaluasi dan dikunci tepat saat baris typedef dijalankan.",
+      feedback: "Benar! Mengubah nilai n jadi 10 setelah baris typedef sama sekali tidak mengubah definisi vec yang sudah terkunci dengan panjang 4."
+    },
+    {
+      label: "10 elemen — karena typedef selalu mengevaluasi n ulang setiap kali vec dipakai.",
+      feedback: "Salah. Evaluasi dimensi VLA terjadi sekali saja tepat saat eksekusi melewati deklarasi typedef."
+    },
+    {
+      label: "Error kompilasi karena VLA tidak boleh di-typedef.",
+      feedback: "Salah. VLA boleh di-typedef di dalam block scope selama compiler mendukung VLA."
+    }
+  ]}
+  correctIndex={0}
+/>

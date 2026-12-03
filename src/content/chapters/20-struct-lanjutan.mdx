@@ -1,0 +1,520 @@
+---
+bookId: "understanding-c"
+chapterId: "ch20"
+chapterNumber: 20
+slug: "20-struct-lanjutan"
+title: "Struct II: Tata Letak Memori, Padding & Union"
+originalTitle: "`struct`s II: More Fun with `struct`s"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+sourceFile: "upstream/bgc/src/bgc_part_1600_structs2.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch08", "ch12"]
+learningObjectives:
+  - "Menggunakan designated initializers untuk struct bersarang dan elemen array di dalam struct."
+  - "Membangun self-referential struct untuk linked list serta flexible array member standar C99 (data[])."
+  - "Memahami padding bytes di antara field struct dan mengukurnya dengan offsetof()."
+  - "Memanfaatkan aturan tata letak memori C untuk pola pewarisan (Fake OOP) dan tagged union."
+  - "Memadatkan flag dengan bit-fields serta memahami tumpang tindih memori di union."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { StructLayoutVisualizer } from "@/components/visualizers/StructLayoutVisualizer";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Kalau kamu menjumlahkan ukuran int (4) + char (1) + int (4) + char (1), totalnya 10 byte. Mengapa sizeof(struct foo) di Linux x86-64 justru menghasilkan 16 byte?"
+/>
+
+<TextbookLayer sourceRef="ch20-intro" title="Menguasai Tata Letak Memori Struct dan Union">
+
+Di [Bab 8: Struct](/learn/c/08-struct/) kita sudah memakai `struct` untuk mengelompokkan data. Sekarang kita masuk ke level rekayasa sistem: melihat bagaimana compiler menyusun byte-byte `struct` di RAM, menghemat memori dengan padding & bit-fields, membuat struktur dinamis, hingga membangun *tagged union* dan *pewarisan gaya C* di atas jaminan layout memori standar C.
+
+</TextbookLayer>
+
+## Inisialisasi `struct` Bersarang dan Array
+<TextbookLayer sourceRef="ch20-s01" title="Designated Initializers Bersarang">
+
+Selain mengisi field tingkat atas (`struct foo x = {.a = 12};`), designated initializer sejak C99 mengizinkan kita menembus *nested struct* maupun indeks array tertentu sekaligus—sementara field dan elemen lain yang tidak disebut otomatis dinolkan:
+
+```c
+#include <stdio.h>
+
+struct penumpang {
+    const char *nama;
+    int terverifikasi;
+};
+
+struct kabin {
+    int jumlah_kursi;
+    int oksigen_persen;
+};
+
+struct wahana {
+    const char *pabrikan;
+    struct kabin kabin;
+    struct penumpang daftar[4];
+};
+
+int main(void)
+{
+    struct wahana w = {
+        .pabrikan = "Dirgantara Nusantara",
+        .kabin.jumlah_kursi = 8, // Menembus field bersarang langsung
+        .kabin.oksigen_persen = 21,
+        .daftar = {
+            [0].nama = "Bima",
+            [0].terverifikasi = 1,
+            [3] = {.nama = "Sari", .terverifikasi = 1},
+        }
+    };
+
+    printf("%s (%d kursi, %d%% O2)\n",
+           w.pabrikan, w.kabin.jumlah_kursi, w.kabin.oksigen_persen);
+    return 0;
+}
+```
+
+Gaya `.kabin = {.jumlah_kursi = 8, .oksigen_persen = 21}` juga sama sahnya.
+
+</TextbookLayer>
+
+## *Anonymous `struct`*
+<TextbookLayer sourceRef="ch20-s02" title="Struct Tanpa Tag Nama">
+
+`struct` dapat dideklarasikan tanpa nama tag:
+
+- Langsung membuat variabel sekali pakai: `struct { int x, y; } a, b;` (jarang dipakai karena tidak bisa dijadikan parameter fungsi).
+- Membungkusnya dengan `typedef`: `typedef struct { char *nama; int kaki; } hewan;` sehingga bisa dipakai ulang lewat alias `hewan`. Banyak engineer C tetap menyukai tag eksplisit (`struct hewan`) agar jelas ia adalah tipe terstruktur.
+
+</TextbookLayer>
+
+## *Self-Referential `struct`* (Fondasi Linked List & Tree)
+<TextbookLayer sourceRef="ch20-s03" title="Menunjuk ke Tipe Dirinya Sendiri lewat Pointer">
+
+Bagaimana struktur berantai seperti *linked list* atau *binary tree* menyimpan tautan ke simpul berikutnya? Di dalam `struct node`, kita **boleh** menaruh *pointer* ke `struct node`, walaupun **mustahil** menaruh `struct node next;` secara nilai langsung (ukurannya bakal tak terhingga). Pointer ke tipe apa pun selalu diketahui ukurannya oleh compiler (8 byte di x86-64):
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+struct node {
+    int data;
+    struct node *next;
+};
+
+int main(void)
+{
+    struct node *head = malloc(sizeof *head);
+    head->data = 11;
+    head->next = malloc(sizeof *head);
+    head->next->data = 22;
+    head->next->next = NULL;
+
+    for (struct node *cur = head; cur != NULL; cur = cur->next) {
+        printf("%d\n", cur->data);
+    }
+
+    // Bebaskan dari head ke belakang
+    while (head != NULL) {
+        struct node *next = head->next;
+        free(head);
+        head = next;
+    }
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+## *Flexible Array Members* (C99)
+<TextbookLayer sourceRef="ch20-s04" title="Struct dengan Array Berukuran Dinamis di Akhir">
+
+Sering kali kita ingin menyimpan header `struct` beserta array data berpanjang dinamis dalam **satu kali alokasi `malloc()`** (bukan dua blok terpisah) agar ramah CPU cache dan cukup sekali `free()`.
+
+- **Cara lama (ilegal/UB)**: menulis `char data[1];` atau ekstensi `char data[0];` di akhir struct lalu menulis melampaui batas indeksnya (*struct hack*). Mengakses elemen di luar ukuran deklarasi array adalah <BehaviorBadge type="ub" /> *undefined behavior* di C standar.
+- **Cara standar modern (C99+)**: <BehaviorBadge type="iso" /> gunakan **flexible array member**—field array tanpa angka ukuran (`char data[];`, disebut *incomplete array type*) dan **wajib berada sebagai field paling terakhir** setelah minimal satu field lain:
+
+```c
+#include <stdlib.h>
+#include <string.h>
+
+struct len_string {
+    size_t length;
+    char data[]; // Harus paling akhir! Tidak ikut dihitung di sizeof(struct len_string)
+};
+
+struct len_string *buat_len_string(const char *s)
+{
+    size_t len = strlen(s);
+    struct len_string *ls = malloc(sizeof *ls + len + 1);
+    if (ls == NULL) {
+        return NULL;
+    }
+
+    ls->length = len;
+    memcpy(ls->data, s, len + 1);
+    return ls;
+}
+```
+
+</TextbookLayer>
+
+## *Padding Bytes* dan *Memory Alignment*
+<TextbookLayer sourceRef="ch20-s05" title="Mengapa sizeof(struct) Sering Lebih Besar dari Jumlah Field-nya">
+
+Di RAM, CPU modern paling efisien membaca tipe berukuran 4 byte (`int`) dari alamat kelipatan 4, dan tipe 8 byte (`double`/pointer) dari alamat kelipatan 8. Oleh karena itu, ABI compiler diizinkan menyisipkan byte pengganjal kosong (**padding bytes**) di antara field maupun di ujung akhir `struct` (*trailing padding*)—perilaku ini <BehaviorBadge type="impl" /> *implementation-defined* / bergantung pada ABI platform.
+
+```c
+struct foo {
+    int a;  // 4 byte
+    char b; // 1 byte (+ 3 byte padding agar 'c' mulai di kelipatan 4!)
+    int c;  // 4 byte
+    char d; // 1 byte (+ 3 byte trailing padding agar array struct foo sejajar!)
+};
+// Total sizeof(struct foo) di Linux x86-64 = 16 byte, bukan 10 byte!
+```
+
+<SourceFootnote id="ch20-fn001" label="Memaksa Tanpa Padding (__attribute__((packed)))">
+
+Compiler seperti GCC/Clang memiliki ekstensi non-standar `__attribute__((packed))` (dipakai pada parser format berkas biner atau register tertentu). Namun berhati-hatilah: akses unaligned di arsitektur tertentu lebih lambat atau bahkan memicu hardware fault (*SIGBUS*) jika tidak ditangani hati-hati.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Mengukur Letak Byte Field dengan `offsetof`
+<TextbookLayer sourceRef="ch20-s06" title="Inspeksi Tata Letak Byte Nyata via <stddef.h>">
+
+Jangan menebak posisi byte field di dalam `struct`. Gunakan makro `offsetof(tipe_struct, nama_field)` dari `<stddef.h>` untuk mengetahui jarak byte persis suatu field dari awal alamat `struct`:
+
+```c
+#include <stddef.h>
+#include <stdio.h>
+
+struct foo { int a; char b; int c; char d; };
+
+int main(void)
+{
+    printf("a=%zu b=%zu c=%zu d=%zu (total=%zu)\n",
+           offsetof(struct foo, a), offsetof(struct foo, b),
+           offsetof(struct foo, c), offsetof(struct foo, d),
+           sizeof(struct foo));
+    // Output x86-64: a=0 b=4 c=8 d=12 (total=16)
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+<StructLayoutVisualizer client:visible />
+
+## *Fake OOP*: Pewarisan Berbasis Tata Letak Struct
+<TextbookLayer sourceRef="ch20-s07" title="Konversi Aman Antara Struct Induk dan Anak">
+
+<BehaviorBadge type="iso" /> Standar ISO C (§6.7.2.1¶15) menjamin satu sifat sakti: **tidak boleh ada leading padding di awal `struct`—alamat awal pointer ke sebuah `struct` selalu identik dengan alamat field pertamanya!**
+
+Dengan menaruh `struct parent` sebagai field paling pertama di dalam `struct child`, kita bisa melempar `&c` (`struct child *`) ke fungsi yang membaca field milik `struct parent *`—pola klasik di kernel Linux, GTK, dan interpreter Python:
+
+```c
+#include <stdio.h>
+
+struct parent {
+    int a, b;
+};
+
+struct child {
+    struct parent super; // WAJIB berada di posisi paling pertama!
+    int c, d;
+};
+
+void print_parent(void *p)
+{
+    struct parent *self = p; // Sah selama struct target diawali struct parent
+    printf("Parent: %d, %d\n", self->a, self->b);
+}
+
+void print_child(const struct child *self)
+{
+    printf("Child: %d, %d\n", self->c, self->d);
+}
+
+int main(void)
+{
+    struct child c = {.super = {.a = 1, .b = 2}, .c = 3, .d = 4};
+    print_child(&c);
+    print_parent(&c); // Bekerja! Alamat &c == alamat &c.super
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+## *Bit-Fields* (Memadatkan Flag per Bit)
+<TextbookLayer sourceRef="ch20-s08" title="Menentukan Lebar Bit Eksplisit per Field">
+
+Jika sebuah `struct` menyimpan banyak flag kecil atau angka berrentang sempit (misalnya 0..31 cuma butuh 5 bit), membuang satu `unsigned int` 4-byte penuh untuk tiap flag terasa boros. *Bit-field* membolehkan kita menetapkan jumlah bit persis memakai titik dua (`:`):
+
+```c
+struct header_kecil {
+    unsigned int a : 5; // Rentang 0..31
+    unsigned int b : 5; // Rentang 0..31
+    unsigned int c : 3; // Rentang 0..7
+    unsigned int d : 3; // Rentang 0..7
+};
+// Total 16 bit -> dipadatkan menjadi satu unsigned int (sizeof == 4 byte)!
+```
+
+<SourceFootnote id="ch20-fn002" label="Portabilitas Urutan Bit-Field">
+
+Meski sangat menghemat RAM, urutan penempatan bit (dari LSB atau dari MSB) serta aturan penyeberangan batas byte pada *bit-field* bersifat *implementation-defined* antar compiler dan arsitektur CPU. Untuk format jaringan atau biner portabel lintas mesin, gunakan `uint32_t` ditambah operator pergeseran bit (`<<`, `>>`, `&`, `|`).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### *Bit-Fields* yang Tidak Bersebelahan
+<TextbookLayer sourceRef="ch20-s09" title="Kumpulkan Bit-Field Bersebelahan agar Dipadatkan">
+
+Compiler hanya mengemas bit-field yang dideklarasikan **bersebelahan** dalam unit tipe penyimpanan yang sama. Jika diselingi field biasa (`unsigned int b;`), pengemasannya otomatis terpecah menjadi unit baru:
+
+```c
+struct boros  { unsigned int a:1; unsigned int b; unsigned int c:1; unsigned int d; }; // 16 byte
+struct hemat  { unsigned int a:1; unsigned int c:1; unsigned int b; unsigned int d; }; // 12 byte
+```
+
+</TextbookLayer>
+
+### `signed` vs `unsigned` pada *Bit-Field*
+<TextbookLayer sourceRef="ch20-s10" title="Selalu Nyatakan Tanda Secara Eksplisit">
+
+<BehaviorBadge type="impl" /> Menulis `int flag : 1;` tanpa `signed`/`unsigned` bersifat *implementation-defined*! Kalau compiler menganggap `int` bertanda, bit-field selebar 1 bit hanya punya nilai **`0` dan `-1`**—bukan `1`! Selalu tulis `unsigned int flag : 1;` atau `_Bool flag : 1;` (`bool` sejak C23).
+
+</TextbookLayer>
+
+### *Unnamed Bit-Fields* (Pengganjal Bit Tak Bernama)
+<TextbookLayer sourceRef="ch20-s11" title="Melewati Bit Cadangan di Register Perangkat Keras">
+
+Untuk mencadangkan celah bit kosong tanpa perlu memberi nama variabel boneka (`dummy`), hilangkan saja namanya:
+
+```c
+struct reg_status {
+    unsigned char aktif : 2;
+    unsigned char       : 5; // 5 bit kosong pengganjal
+    unsigned char error : 1;
+};
+```
+
+</TextbookLayer>
+
+### *Zero-Width Unnamed Bit-Fields* (`: 0`)
+<TextbookLayer sourceRef="ch20-s12" title="Memaksa Lompat ke Unit Alignment Berikutnya">
+
+Menyelipkan bit-field tak bernama selebar nol (`unsigned int : 0;`) bertindak seperti *page break*: ia memaksa bit-field berikutnya ditempatkan pada awal unit penyimpanan (`unsigned int`) yang baru alih-alih bergabung dengan sisa bit unit sebelumnya.
+
+</TextbookLayer>
+
+## *Union*: Berbagi Ruang Memori yang Sama
+<TextbookLayer sourceRef="ch20-s13" title="Semua Anggota Menempati Offset 0">
+
+Berbeda dengan `struct` yang menyusun anggotanya berurutan di memori, `union` menumpuk **seluruh anggotanya mulai dari alamat awal yang sama** (offset 0). Ukuran `union` cukup untuk menampung anggota terbesarnya (ditambah alignment bila perlu). Secara normal, hanya **satu** anggota yang aktif menyimpan nilai pada satu saat.
+
+```c
+union nilai_multi {
+    int i;
+    float f;
+    char teks[4];
+}; // sizeof di x86-64 = 4 byte (bukan 12!)
+```
+
+</TextbookLayer>
+
+### `union` dan *Type Punning*
+<TextbookLayer sourceRef="ch20-s14" title="Membaca Representasi Bit Lewat Anggota Lain">
+
+Di C (mulai C99/C11 dengan catatan kaki resmi di standar, berbeda dari C++), mengisi satu anggota `union` lalu membaca anggota lain (*type punning*) menafsirkan ulang pola bit di alamat yang sama sesuai tipe anggota kedua:
+
+```c
+#include <stdio.h>
+
+union int_atau_float {
+    float f;
+    unsigned char bytes[4];
+};
+
+int main(void)
+{
+    union int_atau_float u;
+    u.f = 3.14159f;
+
+    printf("float=%f | byte mentah=%02X %02X %02X %02X\n",
+           u.f, u.bytes[0], u.bytes[1], u.bytes[2], u.bytes[3]);
+    return 0;
+}
+```
+
+Untuk keperluan *type punning* yang 100% portabel dan bebas risiko ukuran/padding antar arsitektur, `memcpy(&dst, &src, sizeof dst)` tetap menjadi standar emas.
+
+</TextbookLayer>
+
+### Pointer ke `union` dan Anggotanya
+<TextbookLayer sourceRef="ch20-s15" title="Alamat Awal Union Identik dengan Setiap Anggotanya">
+
+Karena setiap anggota `union` dimulai tepat di offset `0`, pointer ke `union foo *` memiliki alamat numerik yang sama dengan pointer ke anggota mana pun di dalamnya—sehingga konversi eksplisit di antara keduanya merujuk ke petak RAM yang sama persis.
+
+</TextbookLayer>
+
+### *Common Initial Sequences* dan Pola *Tagged Union*
+<TextbookLayer sourceRef="ch20-s16" title="Membangun Tipe Varian yang Aman di C">
+
+Bagaimana fungsi tahu anggota mana dalam `union` yang sedang aktif? Buatlah field penanda (`int type;`) pada awal setiap `struct` anggota! Standar ISO C <BehaviorBadge type="iso" /> menjamin aturan *common initial sequence*: jika beberapa `struct` di dalam sebuah `union` sama-sama diawali tipe field yang identik urutannya (seperti `int type;`), kamu **sah membaca `type` lewat anggota mana pun** untuk mengecek varian yang sedang aktif:
+
+```c
+#include <stdio.h>
+
+enum { JENIS_SENSOR = 1, JENIS_MOTOR = 2 };
+
+struct common { int type; };
+struct sensor { int type; int suhu_c; };
+struct motor  { int type; float rpm; };
+
+union perangkat {
+    struct common common;
+    struct sensor sensor;
+    struct motor  motor;
+};
+
+void cetak_perangkat(const union perangkat *p)
+{
+    switch (p->common.type) { // Aman dibaca lewat common initial sequence
+        case JENIS_SENSOR:
+            printf("Sensor: %d C\n", p->sensor.suhu_c);
+            break;
+        case JENIS_MOTOR:
+            printf("Motor : %.1f RPM\n", p->motor.rpm);
+            break;
+    }
+}
+
+int main(void)
+{
+    union perangkat a = {.sensor = {.type = JENIS_SENSOR, .suhu_c = 28}};
+    union perangkat b = {.motor  = {.type = JENIS_MOTOR,  .rpm = 1450.5f}};
+    cetak_perangkat(&a);
+    cetak_perangkat(&b);
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+### `union` dengan *Unnamed `struct`*
+<TextbookLayer sourceRef="ch20-s17" title="Mengelompokkan Field Bersarang di Dalam Union">
+
+Di dalam `union`, kamu dapat langsung mendefinisikan *unnamed `struct`* berlabel anggota (atau bahkan *anonymous struct* di C11 untuk mengakses field-nya langsung tanpa nama tengah) untuk menata varian data secara ringkas:
+
+```c
+union paket {
+    struct { int x, y; } titik;
+    struct { int lebar, tinggi; } ukuran;
+};
+```
+
+</TextbookLayer>
+
+## Mengirim dan Mengembalikan `struct` dan `union` Secara Nilai (*By Value*)
+<TextbookLayer sourceRef="ch20-s18" title="Menyalin Utuh vs Melewatkan Pointer">
+
+Baik `struct` maupun `union` bisa langsung dilewatkan dan dikembalikan dari fungsi *by value* (seluruh byte-nya disalin)—bahkan hasilnya bisa langsung diakses memakai titik seperti `buat_titik().x`. Untuk struktur kecil (8–16 byte), *by value* sangat efisien (di x86-64 System V ABI sering muat di dua register tanpa menyentuh RAM stack); namun untuk struktur besar, tetap kirim pointer `const struct ... *` agar hemat penyalinan.
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Mengapa Tagged Union & Fake OOP Membutuhkan Tata Letak Memori Deterministik"
+  assumptions="ISO C17 §6.7.2.1; Linux x86-64 System V ABI"
+>
+
+Dua jaminan standar C—tanpa leading padding sebelum field pertama `struct`, dan semua anggota `union` dimulai di offset `0`—menjadi tulang punggung banyak sistem C dunia nyata: dari struktur `struct sockaddr` di pemrograman socket jaringan Linux, event X11 (`XEvent`), hingga objek PyObject di runtime Python (CPython).
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch20-layout-union"
+  title="Mengukur offsetof, Penghematan Padding, dan Bit-Fields di WSL"
+  goal="Mengamati perubahan nyata sizeof dan offsetof saat urutan field struct disusun ulang serta melihat ukuran bit-field dan union."
+  filename="uji_layout.c"
+  steps={[
+    "Buat berkas uji_layout.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan untuk membandingkan ukuran struct sebelum dan sesudah pengurutan field, ditambah bit-field dan union."
+  ]}
+  starterCode={`#include <stddef.h>
+#include <stdio.h>
+
+struct boros { char a; int b; char c; };
+struct hemat { int b; char a; char c; };
+
+struct flags {
+    unsigned int read  : 1;
+    unsigned int write : 1;
+    unsigned int exec  : 1;
+    unsigned int role  : 5;
+};
+
+union sample {
+    int i;
+    float f;
+    unsigned char bytes[4];
+};
+
+int main(void)
+{
+    printf("struct boros: sizeof=%zu (offsets: a=%zu b=%zu c=%zu)\\n",
+           sizeof(struct boros), offsetof(struct boros, a),
+           offsetof(struct boros, b), offsetof(struct boros, c));
+    printf("struct hemat: sizeof=%zu (offsets: b=%zu a=%zu c=%zu)\\n",
+           sizeof(struct hemat), offsetof(struct hemat, b),
+           offsetof(struct hemat, a), offsetof(struct hemat, c));
+    printf("struct flags (bit-field): sizeof=%zu\\n", sizeof(struct flags));
+
+    union sample u = { .i = 0x12345678 };
+    printf("union bytes (little-endian): %02X %02X %02X %02X\\n",
+           u.bytes[0], u.bytes[1], u.bytes[2], u.bytes[3]);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_layout.c -o uji_layout"
+  runCommand="./uji_layout"
+  predictionPrompt="Berapa selisih sizeof antara struct boros dan struct hemat pada Linux x86-64?"
+  expectedOutput={`struct boros: sizeof=12 (offsets: a=0 b=4 c=8)
+struct hemat: sizeof=8 (offsets: b=0 a=4 c=5)
+struct flags (bit-field): sizeof=4
+union bytes (little-endian): 78 56 34 12`}
+  explanation="Mengelompokkan field yang lebih besar (int) lebih dulu diikuti dua char membuat kedua char berbagi satu slot 4 byte dengan 2 trailing padding (total 8 byte, hemat 4 byte). Sementara membaca u.bytes[] dari union memperlihatkan byte 0x78 di alamat terendah (little-endian)."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch20-q1-fam"
+  question={'Manakah aturan yang BENAR untuk Flexible Array Member seperti char data[]; di dalam sebuah struct?'}
+  options={[
+    {
+      label: "Harus menjadi field paling terakhir di struct (dengan minimal satu field bernama lain sebelum dia) dan ruang elemennya dialokasikan secara dinamis.",
+      feedback: "Benar! Ukuran struct mengabaikan flexible array member, lalu malloc(sizeof *s + extra) mengalokasikan memori kontigu tepat di belakangnya secara legal."
+    },
+    {
+      label: "Boleh diletakkan di tengah struct selama didahului int length;",
+      feedback: "Salah. Meletakkan incomplete array type di tengah struct merupakan kesalahan kompilasi di C."
+    },
+    {
+      label: "sizeof(struct len_string) selalu menghitung otomatis minimal 10 elemen untuk data[].",
+      feedback: "Salah. sizeof hanya menghitung field-field sebelumnya (ditambah padding jika perlu), bukan elemen data[]."
+    }
+  ]}
+  correctIndex={0}
+/>

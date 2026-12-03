@@ -1,0 +1,189 @@
+---
+bookId: "understanding-c"
+chapterId: "ch08"
+chapterNumber: 8
+slug: "08-struct"
+title: "Struct"
+originalTitle: "Structs"
+sourceFile: "upstream/bgc/src/bgc_part_0700_structs.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch05", "ch07"]
+learningObjectives:
+  - "Mendeklarasikan tipe struct untuk membungkus beberapa field berbeda tipe ke dalam satu kesatuan."
+  - "Menginisialisasi struct secara berurutan maupun memakai designated initializer (.field = nilai)."
+  - "Membedakan operator titik (.) untuk nilai struct langsung dan operator panah (->) untuk pointer ke struct."
+  - "Memahami kenapa menyalin struct menghasilkan shallow copy dan kenapa memcmp() berbahaya untuk membandingkan struct."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { StructLayoutVisualizer } from "@/components/visualizers/StructLayoutVisualizer";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kalau sebuah struct punya field char a; int b; char c;, apakah ukurannya di memori pasti 1 + 4 + 1 = 6 byte?">
+
+  Tebak dulu sebelum menyentuh simulator di bawah: bagaimana CPU x86-64 membaca angka 4-byte `int` dari RAM secara efisien, dan apa dampaknya ke tata letak `struct`?
+
+</OpeningQuestion>
+
+## Mengelompokkan Data dengan `struct`
+<TextbookLayer sourceRef="ch08-s00" title="Konsep Struct">
+
+Di dunia nyata, satu entitas data jarang terdiri dari satu angka saja. Data sensor punya ID, suhu, dan status aktif; profil pengguna punya nama, umur, dan saldo. Jika semuanya disimpan di variabel terpisah, mengirimnya ke fungsi bakal cepat berantakan.
+
+C menyediakan **`struct`** (*structure*) untuk membungkus beberapa variabel (*field/member*) bertipe berbeda ke dalam satu tipe data komposit baru. Berbeda dari `class` di bahasa OOP seperti Java atau C++, `struct` di C murni berisi data—tidak memiliki *method* di dalamnya.
+
+</TextbookLayer>
+
+## Mendeklarasikan & Mengakses Field (`ch08-s01`, `ch08-s02`)
+<TextbookLayer sourceRef="ch08-s01" title="Deklarasi dan Inisialisasi Struct">
+
+Deklarasi `struct` biasanya ditaruh di luar fungsi (*file scope*) agar bisa dipakai oleh semua fungsi dalam file tersebut. Perhatikan titik koma `;` wajib di akhir kurung kurawal penutup `struct`:
+
+```c
+#include <stdio.h>
+
+struct kendaraan {
+    const char *nama;
+    float harga_juta;
+    int kecepatan_maks;
+};
+```
+
+Menulis deklarasi di atas mendefinisikan **tipe baru** bernama lengkap `struct kendaraan` (kamu harus menyertakan kata kunci `struct` di depannya, kecuali dibungkus `typedef` seperti yang kita pelajari di Bab 10).
+
+Untuk membuat variabel dan mengisi tiap field-nya, ada tiga cara:
+
+1. **Mengisi satu per satu lewat operator titik (`.`)**:
+   ```c
+   struct kendaraan motor;
+   motor.nama = "Vario 160";
+   motor.harga_juta = 27.5f;
+   motor.kecepatan_maks = 120;
+   ```
+2. **Inisialisasi berurutan saat deklarasi (`ch08-s02`)** (harus persis mengikuti urutan deklarasi di `struct`):
+   ```c
+   struct kendaraan m1 = {"Vario 160", 27.5f, 120};
+   ```
+3. **Inisialisasi bernama (*designated initializer* — paling disarankan!)**: tidak bergantung urutan field, jauh lebih aman bila suatu hari struktur `struct` berubah, dan field yang tidak disebut otomatis diisi nol:
+   ```c
+   struct kendaraan m2 = {
+       .kecepatan_maks = 120,
+       .nama = "Vario 160"
+   };  // .harga_juta otomatis bernilai 0.0f
+   ```
+
+</TextbookLayer>
+
+## Mengirim `struct` ke Fungsi & Operator Panah (`->`)
+<TextbookLayer sourceRef="ch08-s03" title="Mengirim Struct dan Operator Panah ->">
+
+Saat mengirim `struct` ke fungsi, C tetap memakai *pass by value*—jika kamu mengirim variabel `struct` langsung, seluruh isi field-nya akan disalin ke stack fungsi penerima. Karena dua alasan:
+1. Agar fungsi dapat memodifikasi `struct` asli milik pemanggil, dan
+2. Menghindari penyalinan byte dalam jumlah besar bila `struct` berukuran besar,
+
+programmer C hampir selalu mengirim **pointer ke `struct`** (`struct kendaraan *`), bukan salinan nilainya.
+
+Jika yang kamu pegang adalah pointer ke `struct`, menulis `(*c).harga_juta` terlihat merepotkan karena harus mendereferensi di dalam tanda kurung (sebab prioritas operator `.` lebih tinggi daripada `*`). Sebagai jalan pintas bersih, C menyediakan **operator panah (`->`) (`ch08-s04`)**:
+
+```c
+#include <stdio.h>
+
+struct kendaraan {
+    const char *nama;
+    float harga_juta;
+    int kecepatan_maks;
+};
+
+void ubah_harga(struct kendaraan *k, float harga_baru)
+{
+    // (*k).harga_juta = harga_baru;  // Sah, tapi bertele-tele
+    k->harga_juta = harga_baru;       // Idiomatik C: akses field lewat pointer
+}
+
+int main(void)
+{
+    struct kendaraan m = {.nama = "Vario 160", .kecepatan_maks = 120};
+    ubah_harga(&m, 28.0f);
+
+    printf("%s: Rp%.1f juta (%d km/jam)\n", m.nama, m.harga_juta, m.kecepatan_maks);
+}
+```
+
+Aturan praktisnya ringkas:
+- Pegang **variabel `struct` langsung** -> pakai titik (`.`).
+- Pegang **pointer ke `struct`** -> pakai panah (`->`).
+
+</TextbookLayer>
+
+## Menyalin (*Shallow Copy*) & Membandingkan `struct`
+<TextbookLayer sourceRef="ch08-s05" title="Menyalin dan Membandingkan Struct">
+
+Menyalin satu variabel `struct` ke variabel bertipe sama cukup memakai tanda `=`:
+
+```c
+struct kendaraan a = {.nama = "Unit A", .harga_juta = 30.0f, .kecepatan_maks = 110};
+struct kendaraan b = a;  // Seluruh field disalin apa adanya
+```
+
+<SourceFootnote id="ch08-fn001" label="Waspada Shallow Copy">
+
+Penugasan `b = a;` selalu melakukan **shallow copy** (*salinan dangkal*): jika ada field bertipe pointer seperti `char *nama`, yang disalin hanya alamat pointernya, bukan membuat salinan string baru di memori terpisah.
+
+</SourceFootnote>
+
+Sedangkan untuk **membandingkan dua `struct` (`ch08-s06`)**, satu-satunya cara yang benar dan portabel di C adalah **membandingkan field-nya satu per satu** (jangan pakai `a == b` karena tidak valid di C, dan jangan nekat memakai `memcmp(&a, &b, sizeof a)`!). Alasannya: compiler menyelipkan byte kosong (*padding*) di antara field agar alamat tiap field selaras dengan arsitektur CPU—dan byte padding itu dapat menyimpan nilai sampah acak yang membuat `memcmp()` keliru menyatakan dua struct identik sebagai berbeda.
+
+</TextbookLayer>
+
+<StructLayoutVisualizer client:visible />
+
+<UnderTheHood title="Kenapa Padding Bytes Bikin memcmp() Berbahaya?" assumptions="x86-64 Linux, System V ABI">
+
+Perhatikan byte `PAD` di antara field pada visualisasi di atas. Ketika kamu mengisi field `struct` satu per satu atau lewat *designated initializer*, byte padding tidak dijamin ikut dibersihkan ke nilai nol. Akibatnya, dua `struct` yang seluruh field utamanya bernilai sama tetap bisa gagal saat dibandingkan byte-per-byte menggunakan `memcmp()`.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch08-struct-padding"
+  title="Mengukur sizeof(struct) dan Melihat Pengaruh Urutan Field terhadap Padding"
+  goal="Membuktikan langsung di WSL bahwa mengurutkan field dari besar ke kecil menghemat ukuran memori struct."
+  filename="struct_padding.c"
+  steps={[
+    "Buat file struct_padding.c di ~/belajar-c.",
+    "Kompilasi dan jalankan untuk melihat perbedaan sizeof serta offset tiap field memakai offsetof() dari <stddef.h>."
+  ]}
+  starterCode={`#include <stdio.h>\n#include <stddef.h>\n\nstruct acak {\n    char a;\n    int b;\n    char c;\n};\n\nstruct rapi {\n    int b;\n    char a;\n    char c;\n};\n\nint main(void)\n{\n    printf("sizeof(struct acak) = %zu\\n", sizeof(struct acak));\n    printf("offsetof acak: a=%zu, b=%zu, c=%zu\\n",\n           offsetof(struct acak, a), offsetof(struct acak, b), offsetof(struct acak, c));\n    printf("sizeof(struct rapi) = %zu\\n", sizeof(struct rapi));\n    printf("offsetof rapi: b=%zu, a=%zu, c=%zu\\n",\n           offsetof(struct rapi, b), offsetof(struct rapi, a), offsetof(struct rapi, c));\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 struct_padding.c -o struct_padding"
+  runCommand="./struct_padding"
+  predictionPrompt="Berapa hasil sizeof(struct acak) vs sizeof(struct rapi) di sistem x86-64?"
+  expectedOutput={`sizeof(struct acak) = 12\noffsetof acak: a=0, b=4, c=8\nsizeof(struct rapi) = 8\noffsetof rapi: b=0, a=4, c=5`}
+  explanation="Di struct acak, compiler menyisipkan 3 byte padding setelah a supaya b jatuh di alamat kelipatan 4, plus 3 byte padding di akhir supaya ukuran total kelipatan 4. Dengan meletakkan int di awal, padding menyusut jadi hanya 2 byte di akhir."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch08-q1-arrow"
+  question="Jika kamu memiliki struct kendaraan *p = &motor;, mana cara yang benar untuk mengubah kecepatan_maks menjadi 130?"
+  options={[
+    {
+      label: "p->kecepatan_maks = 130; (atau (*p).kecepatan_maks = 130;)",
+      feedback: "Tepat! Karena p bertipe pointer ke struct, operator -> sekaligus mendereferensi dan mengakses field kecepatan_maks."
+    },
+    {
+      label: "p.kecepatan_maks = 130;",
+      feedback: "Salah. Operator titik (.) hanya berlaku untuk nilai struct langsung, bukan pointer ke struct."
+    },
+    {
+      label: "*p.kecepatan_maks = 130;",
+      feedback: "Salah. Prioritas titik (.) lebih tinggi daripada (*), sehingga dibaca *(p.kecepatan_maks) dan gagal kompilasi."
+    }
+  ]}
+  correctIndex={0}
+/>

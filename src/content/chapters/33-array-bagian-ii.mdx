@@ -1,0 +1,161 @@
+---
+bookId: "understanding-c"
+chapterId: "ch33"
+chapterNumber: 33
+slug: "33-array-bagian-ii"
+title: "Array II: Kualifikasi Parameter, static & Inisialisasi"
+originalTitle: "Arrays Part II"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_2800_arrays_2.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch06", "ch32"]
+learningObjectives:
+  - "Menempatkan type qualifiers (const, volatile, restrict) di dalam kurung siku parameter array [const volatile]."
+  - "Menggunakan kata kunci static di parameter array [static N] untuk menjamin ukuran minimal array dan mencegah NULL pointer."
+  - "Memahami aturan inisialisasi parsial serta inisialisasi datar 1D pada array multidimensi."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Apa arti sintaks unik void f(int arr[static 4]) pada C99 ke atas? Apakah static di situ membuat array menjadi global, atau justru semacam kontrak ukuran dengan compiler?"
+/>
+
+<TextbookLayer sourceRef="ch33-intro" title="Detail Tambahan Parameter dan Inisialisasi Array">
+
+Setelah mempelajari dasar array ([Bab 6](/learn/c/06-array/)), bagian ini membahas tiga fitur C99+ yang sering muncul di kode library berkualitas tinggi: kualifikasi pointer di dalam parameter array, kontrak ukuran minimum `[static N]`, serta perilaku inisialisasi parsial pada array multidimensi.
+
+</TextbookLayer>
+
+## *Type Qualifiers* di Dalam Parameter Array
+<TextbookLayer sourceRef="ch33-s01" title="Sintaks int p[const volatile] vs int *const volatile p">
+
+Pada parameter fungsi, `int p[]` meluruh menjadi `int *p`. Sejak C99 <BehaviorBadge type="standard" />, jika kamu ingin menambahkan *type qualifier* pada variabel pointernya itu sendiri (`const`, `volatile`, `restrict`) sambil tetap memakai notasi array, letakkan qualifier tersebut **di dalam kurung siku** (pada array multidimensi, taruh di pasangan kurung siku pertama):
+
+```c
+// Ketiga deklarasi parameter ini ekuivalen:
+void f1(int *const volatile p);
+void f2(int p[const volatile]);
+void f3(int p[const volatile 10]);
+
+// Sama halnya untuk restrict & matriks 2D:
+void f4(int p[restrict]);
+void f5(int m[const][5]);
+```
+
+</TextbookLayer>
+
+## Kontrak Ukuran Minimum `[static N]` pada Parameter
+<TextbookLayer sourceRef="ch33-s02" title="Menjamin Pointer Non-NULL dan Minimal N Elemen">
+
+Menaruh kata kunci `static` diikuti ukuran di dalam kurung siku parameter array (`int p[static 4]`) menyatakan janji eksplisit pemanggil ke compiler: **pointer `p` dijamin tidak pernah `NULL` dan pasti menunjuk ke array valid berisi minimal 4 elemen `int`!**
+
+```c
+int sum4(int p[static 4])
+{
+    return p[0] + p[1] + p[2] + p[3];
+}
+
+int main(void)
+{
+    int a[] = {11, 22, 33, 44};
+    int b[] = {11, 22, 33, 44, 55};
+    int c[] = {11, 22};
+
+    sum4(a); // Sah (pas 4 elemen)
+    sum4(b); // Sah (lebih dari 4 elemen)
+    // sum4(c); // UNDEFINED BEHAVIOR: kurang dari 4 elemen!
+    // sum4(NULL); // UNDEFINED BEHAVIOR: NULL melanggar kontrak static!
+    return 0;
+}
+```
+
+<BehaviorBadge type="ub" /> Mengirim `NULL` atau array yang lebih kecil dari `N` memicu *undefined behavior*. Selain memberi peringatan statis lebih dini lewat `-Wnonnull` / `-Warray-bounds`, kontrak ini membebaskan optimizer dari pengecekan `NULL` berulang dan memungkinkannya memuat elemen dengan instruksi vektor secara aman.
+
+</TextbookLayer>
+
+## Inisialisasi Parsial dan Datar pada Array Multidimensi
+<TextbookLayer sourceRef="ch33-s03" title="Aturan Pengisian Nol Otomatis pada Matriks">
+
+Pada array apa pun, elemen yang tidak disebutkan dalam daftar `{...}` otomatis diisi `0` (`int a[5] = {0};` menolkan seluruh array). Pada array multidimensi (`int a[3][2]`), pahami perbedaan berikut:
+
+- **Parsial di dalam baris**: `{{1, 2}, {3}, {5, 6}}` -> baris tengah menjadi `{3, 0}`.
+- **Menghilangkan kurung baris tengah**: `{{1, 2}, {5, 6}}` -> baris 0 = `{1, 2}`, baris 1 = `{5, 6}`, baris 2 = `{0, 0}`!
+- **Daftar datar 1D (tanpa kurung dalam)**: `int a[3][2] = {1, 2, 3};` sah di standar C—mengisi berurutan secara *row-major* (`1 2`, `3 0`, `0 0`), meski GCC dengan `-Wall` memberi peringatan `-Wmissing-braces`. Untuk data penuh tetap gunakan kurung bersarang per baris; gunakan daftar datar `{0}` khusus sebagai idiom universal untuk menolkan seluruh matriks!
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Bagaimana GCC dan Clang Memanfaatkan int buf[static 16] untuk Analisis Statis & Optimasi?"
+  assumptions="GCC 13+ / Clang; -Wall -O2"
+>
+
+Dalam kode kriptografi atau sistem C modern, `void process(const uint8_t key[static 16])` memberi dua manfaat langsung. Pertama, jika pemanggil tanpa sengaja melewatkan `NULL` atau array 8-byte yang kekecilan, GCC modern dengan `-Wall` langsung menandai error/warning `-Wnonnull` atau `-Warray-bounds` saat kompilasi. Kedua, di kode mesin x86-64, compiler dijamin aman membaca seluruh 16 byte sekaligus ke register SIMD 128-bit `XMM0` tanpa branch pemeriksaan `NULL`.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch33-static-param"
+  title="Mengamati Kontrak Parameter Array [static N] dan Peringatan Compiler di WSL"
+  goal="Menguji perbedaan peringatan GCC antara parameter pointer polos vs parameter kontrak [static 4] beserta kualifier const di dalam kurung siku."
+  filename="uji_array2.c"
+  steps={[
+    "Buat berkas uji_array2.c di WSL ~/belajar-c.",
+    "Kompilasi dengan -Wall -Wextra -std=c17; lalu coba tambahkan pemanggilan sum4(kecil) atau sum4(NULL) untuk melihat GCC menangkap bug sebelum program dijalankan."
+  ]}
+  starterCode={`#include <stdio.h>
+
+static int sum4(const int p[const static 4])
+{
+    /* p tidak dapat diubah (p++) karena [const ...], dan dijamin >= 4 elemen */
+    return p[0] + p[1] + p[2] + p[3];
+}
+
+int main(void)
+{
+    int valid[] = {10, 20, 30, 40, 50};
+    printf("sum4(valid) = %d\\n", sum4(valid));
+
+    int mat[3][2] = { {1}, {3, 4} };
+    for (int r = 0; r < 3; r++) {
+        printf("baris %d: %d %d\\n", r, mat[r][0], mat[r][1]);
+    }
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_array2.c -o uji_array2"
+  runCommand="./uji_array2"
+  predictionPrompt="Apa isi baris 0, 1, dan 2 pada matriks mat[3][2] = { {1}, {3, 4} };?"
+  expectedOutput={`sum4(valid) = 100
+baris 0: 1 0
+baris 1: 3 4
+baris 2: 0 0`}
+  explanation="Pada baris 0 elemen kedua tidak disebutkan sehingga otomatis 0. Baris 2 tidak disebutkan sama sekali sehingga seluruh elemennya 0."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch33-q1-static-param"
+  question="Apa arti deklarasi fungsi void sha256_block(const uint8_t block[static 64]);?"
+  options={[
+    {
+      label: "Pemanggil berjanji selalu mengirimkan pointer non-NULL yang menunjuk ke minimal 64 byte data valid.",
+      feedback: "Benar! static di dalam kurung siku parameter array menyatakan jaminan ukuran minimum dan sifat non-NULL kepada compiler."
+    },
+    {
+      label: "Parameter block dialokasikan di segmen data statik global alih-alih stack.",
+      feedback: "Salah. Kata kunci static di posisi kurung siku parameter memiliki makna khusus (kontrak ukuran minimum), berbeda dari variabel static."
+    },
+    {
+      label: "Fungsi akan otomatis menyalin 64 elemen ke stack di setiap pemanggilan (pass-by-value).",
+      feedback: "Salah. Array tetap luruh menjadi pointer ke elemen pertama; tidak ada penyalinan 64 elemen oleh pemanggil."
+    }
+  ]}
+  correctIndex={0}
+/>

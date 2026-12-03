@@ -1,0 +1,448 @@
+---
+bookId: "understanding-c"
+chapterId: "ch03"
+chapterNumber: 3
+slug: "03-variabel-dan-pernyataan"
+title: "Variabel dan Pernyataan"
+originalTitle: "Variables and Statements"
+sourceFile: "upstream/bgc/src/bgc_part_0200_var_stat.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian I: Pengantar & Dasar C"
+prerequisites: ["ch02"]
+learningObjectives:
+  - "Memahami bahwa variabel di C adalah nama yang merujuk ke lokasi data di memori."
+  - "Mendeklarasikan, menginisialisasi, dan mencetak variabel bertipe int, float, char, char *, dan bool."
+  - "Menghindari jebakan variabel yang belum diinisialisasi (indeterminate value / undefined behavior)."
+  - "Menggunakan operator aritmetika, ternary, increment/decrement, relasional, Boolean, dan sizeof dengan tepat."
+  - "Mengendalikan alur program memakai if-else, while, do-while, for, dan switch beserta kewaspadaan fall through."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import CompanionLayer from "@/components/learning/CompanionLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kalau kamu menulis int x; di dalam main() tanpa memberinya nilai awal, apakah C otomatis mengisi x dengan angka 0?">
+
+  Jika kamu terbiasa dengan bahasa lain yang selalu memberi nilai awal default, tebakanmu mungkin "ya". Di bagian Tipe Variabel di bawah, kita lihat kenapa asumsi itu justru jadi salah satu sumber bug paling licik di C.
+
+</OpeningQuestion>
+
+## Apa Itu Variabel di Bahasa C?
+<TextbookLayer sourceRef="ch03-s00" title="Konsep Variabel di Memori">
+
+Di kebanyakan buku dasar, variabel sering dijelaskan sebagai "kotak penyimpan nilai". Cara pandang itu benar, tetapi di bahasa C ada cara berpikir yang jauh lebih berguna: **variabel adalah nama yang kita berikan untuk merujuk ke suatu lokasi di memori komputer (`ch03-s01`)**.
+
+Bayangkan memori proses seperti deretan panjang loker bernomor urut (`0, 1, 2, ...`), di mana satu loker muat tepat **1 byte** (8 bit, bernilai `0`–`255`). Jika sebuah data butuh lebih dari 1 byte—misalnya `int` yang memakan 4 byte di arsitektur x86-64—maka data itu menempati 4 byte yang berurutan.
+
+<SourceFootnote id="ch03-fn001" label="Catatan Teknis Byte">
+
+Di hampir semua komputer modern, 1 byte adalah 8 bit (*octet*). Secara teoretis standar C membolehkan sistem dengan ukuran byte berbeda (`CHAR_BIT >= 8`), tetapi di Linux, Windows, macOS, dan mikrokontroler modern, 1 byte hampir selalu 8 bit.
+
+</SourceFootnote>
+
+Mengingat angka alamat memori mentah seperti `0x7ffd0010` setiap kali menulis kode tentu merepotkan. Karena itulah kita menamainya variabel—misalnya `skor` atau `jumlah`—agar compiler mengurus pemetaan ke alamat memori tersebut.
+
+Memahami bahwa setiap variabel duduk di **alamat memori tertentu** akan menjadi kunci utama saat kamu memasuki bab **pointer** nanti: pointer pada dasarnya hanyalah variabel yang menyimpan alamat milik variabel lain.
+
+</TextbookLayer>
+
+### Aturan Penamaan Variabel
+<TextbookLayer sourceRef="ch03-s02" title="Aturan Penamaan Variabel">
+
+Untuk memberi nama variabel (*identifier*), kamu bisa memakai huruf (`A-Z`, `a-z`), angka (`0-9`), dan garis bawah (`_`), dengan tiga aturan penting:
+
+- **Tidak boleh diawali angka** (`0-9`). Contoh: `1nilai` ditolak compiler, sedangkan `nilai_1` sah.
+- **Jangan awali dengan dua garis bawah (`__`)**, dan **jangan awali dengan garis bawah diikuti huruf kapital** (`_A`–`_Z`). Pola ini dipesan khusus oleh compiler dan library standar agar tidak bentrok dengan simbol internal mereka.
+- Bahasa C bersifat **case-sensitive**, jadi `total` dan `Total` dianggap dua variabel berbeda.
+
+</TextbookLayer>
+
+### Tipe Data Dasar, Inisialisasi, dan `printf()`
+<TextbookLayer sourceRef="ch03-s03" title="Tipe Data Dasar & printf">
+
+Di C, kamu wajib menyebutkan **tipe data** setiap variabel sebelum memakainya. Sekali dideklarasikan, tipe variabel itu tidak bisa berubah-ubah lagi saat program berjalan (berbeda dengan Python atau JavaScript).
+
+Empat tipe yang paling sering dipakai sejak awal:
+
+| Tipe Data | Contoh Nilai | Tipe C | Format `printf()` |
+|---|---|---|---|
+| Bilangan bulat | `42`, `-10` | `int` | `%d` |
+| Bilangan desimal (*floating-point*) | `3.14` | `float` | `%f` |
+| Satu karakter | `'A'`, `'0'` | `char` | `%c` |
+| Teks / string | `"Halo C!"` | `char *` | `%s` |
+
+<SourceFootnote id="ch03-fn002" label="Catatan: double vs float dan char *">
+
+Secara teknis, angka desimal literal seperti `3.14` di C bertipe `double` (presisi ganda 64-bit), dan akan otomatis dikonversi saat disimpan ke `float` (32-bit). Sementara `char *` dibaca *"pointer ke char"*, cara C menunjuk alamat awal deretan karakter string di memori—detailnya kita kupas tuntas di bab Pointer dan String.
+
+</SourceFootnote>
+
+Mari lihat bagaimana mendeklarasikan, mengisi nilai, dan mencetaknya lewat `printf()`:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int umur = 21;
+    float ipk = 3.85;
+    char kelas = 'A';
+    char *nama = "Budi";
+
+    printf("%s (kelas %c) berumur %d tahun dengan IPK %.2f\n",
+           nama, kelas, umur, ipk);
+}
+```
+
+Outputnya:
+
+```text
+Budi (kelas A) berumur 21 tahun dengan IPK 3.85
+```
+
+Fungsi `printf()` membaca *format string* di argumen pertama: setiap kali menemukan penanda persen (`%d`, `%f`, `%c`, `%s`), ia mengambil argumen berikutnya secara berurutan lalu memformatnya ke terminal (`%.2f` berarti cetak float dengan 2 angka di belakang koma).
+
+**Peringatan Keras Soal Variabel Lokal Tanpa Nilai Awal**: Jika kamu menulis `int x;` di dalam fungsi tanpa langsung mengisinya (`int x = 0;`), C **tidak otomatis mengisi nol**. Slot memori `x` masih berisi sisa byte acak dari program atau fungsi sebelumnya (*indeterminate value*). Membaca variabel yang belum diinisialisasi adalah <BehaviorBadge type="ub" /> *undefined behavior*! Walaupun kadang saat dicoba kebetulan tercetak `0`, hasilnya bisa berubah kapan saja. Biasakan **selalu menginisialisasi** variabel lokal sebelum dibaca.
+
+</TextbookLayer>
+
+### Tipe Boolean (`bool`, `true`, `false`)
+<TextbookLayer sourceRef="ch03-s04" title="Tipe Boolean di C">
+
+Pada awalnya C tidak memiliki tipe `bool` khusus; segala logika benar/salah diwakili oleh angka integer dengan aturan sederhana:
+
+- **`0`** berarti **salah (`false`)**.
+- **Nilai apa pun selain nol** (`1`, `-5`, `42`, dll.) dianggap **benar (`true`)**.
+
+Mulai C99 hadir header `<stdbool.h>` yang menyediakan tipe `bool` serta konstanta `true` (`1`) dan `false` (`0`), dan mulai **C23**, `bool`, `true`, dan `false` resmi menjadi kata kunci bawaan bahasa tanpa perlu `#include <stdbool.h>`:
+
+```c
+#include <stdio.h>
+#include <stdbool.h>  // Diperlukan untuk C99/C11/C17; opsional di C23
+
+int main(void)
+{
+    bool aktif = true;
+
+    if (aktif) {
+        printf("Sistem sedang aktif!\n");
+    }
+}
+```
+
+Perlu dicatat: nilai numerik `true` adalah `1`. Jadi hati-hati jangan membandingkan hasil dengan `== true` saat memeriksa angka sembarang: ekspresi `12 == true` menghasilkan `0` (`false`) karena `12 != 1`, meskipun di dalam kondisi `if (12)` angka `12` diperlakukan sebagai benar!
+
+</TextbookLayer>
+
+## Operator dan Ekspresi
+<TextbookLayer sourceRef="ch03-s05" title="Ringkasan Operator">
+
+Ekspresi di C mengolah nilai memakai operator. Kita bahas satu per satu dari operator aritmetika dasar sampai `sizeof` yang sangat sering dipakai di pemrograman sistem (`ch03-s06`–`ch03-s12`).
+
+</TextbookLayer>
+
+### Aritmetika & Penugasan Singkat
+<TextbookLayer sourceRef="ch03-s06" title="Operator Aritmetika">
+
+Operator hitung standar di C bekerja seperti matematika biasa, plus operator sisa bagi (`%`, *modulo*):
+
+```c
+int x = 10;
+
+x = x + 5;   // Penjumlahan -> 15
+x = x - 3;   // Pengurangan -> 12
+x = x * 2;   // Perkalian -> 24
+x = x / 5;   // Pembagian integer -> 4 (pecahan dibuang, bukan dibulatkan!)
+x = x % 3;   // Sisa bagi (modulo) -> 1
+```
+
+Masing-masing punya bentuk ringkas (*compound assignment*): `x += 5;`, `x -= 3;`, `x *= 2;`, `x /= 5;`, dan `x %= 3;`.
+
+Dua catatan penting:
+1. Pembagian dua `int` (`7 / 2`) di C menghasilkan `3` (*truncation* menuju nol), bukan `3.5`.
+2. C **tidak punya operator pangkat** (`**` atau `^` bukan pangkat—`^` di C adalah bitwise XOR!). Untuk pangkat, gunakan fungsi `pow()` dari `<math.h>`.
+
+</TextbookLayer>
+
+### Operator Ternary (`? :`)
+<TextbookLayer sourceRef="ch03-s07" title="Operator Ternary">
+
+Operator ternary adalah bentuk ekspresi ringkas dari pemilihan kondisi `kondisi ? nilai_jika_benar : nilai_jika_salah`. Berbeda dari pernyataan `if` yang mengatur alur cabang, operator ternary **menghasilkan sebuah nilai** sehingga bisa ditaruh langsung di argumen fungsi atau penugasan:
+
+```c
+int x = 15;
+int bonus = (x > 10) ? 100 : 20;  // bonus bernilai 100
+
+printf("Angka %d adalah %s.\n", x, (x % 2 == 0) ? "genap" : "ganjil");
+```
+
+Pakai ternary ketika kedua cabangnya singkat dan jelas. Kalau logikanya panjang, `if-else` biasa jauh lebih enak dibaca.
+
+</TextbookLayer>
+
+### Pre- dan Post-Increment / Decrement (`++` / `--`)
+<TextbookLayer sourceRef="ch03-s08" title="Pre vs Post Increment">
+
+Untuk menaikkan atau menurunkan angka sebesar `1`, C menyediakan `++` dan `--`. Jika berdiri sendiri (`i++;` atau `++i;`), keduanya sama-sama menambah `1` ke `i`. Perbedaan halus baru muncul jika dipakai **di dalam ekspresi lain**:
+
+- **Post-increment (`i++`)**: gunakan **nilai lama** `i` dulu untuk menghitung ekspresi, *baru setelah itu* naikkan `i` sebesar `1`.
+- **Pre-increment (`++i`)**: naikkan `i` sebesar `1` **lebih dulu**, *baru setelah itu* gunakan nilai barunya untuk menghitung ekspresi.
+
+```c
+int i = 10;
+int j = 5 + i++;   // j = 5 + 10 = 15, lalu i menjadi 11
+
+int k = 10;
+int m = 5 + ++k;   // k naik dulu ke 11, lalu m = 5 + 11 = 16
+```
+
+Pola `++` dan `--` akan sering kamu temui di loop `for` dan saat menggeser pointer melewati array.
+
+</TextbookLayer>
+
+### Operator Koma (`,`)
+<TextbookLayer sourceRef="ch03-s09" title="Operator Koma">
+
+Operator koma mengevaluasi ekspresi dari kiri ke kanan dalam satu ekspresi tunggal, lalu mengembalikan nilai ekspresi paling kanan:
+
+```c
+int x = (1, 2, 3);  // x bernilai 3
+```
+
+Dalam praktik sehat, hindari menulis koma aneh seperti contoh di atas. Satu-satunya tempat yang wajar memakainya adalah saat mengupdate dua indeks sekaligus di header loop `for`:
+
+```c
+for (int i = 0, j = 10; i < 5; i++, j--) {
+    printf("i=%d, j=%d\n", i, j);
+}
+```
+
+</TextbookLayer>
+
+### Operator Perbandingan & Boolean (`==`, `&&`, `||`, `!`)
+<TextbookLayer sourceRef="ch03-s10" title="Operator Perbandingan & Boolean">
+
+Untuk menguji nilai, C menyediakan operator perbandingan (`==`, `!=`, `<`, `>`, `<=`, `>=`) dan operator logika Boolean (`&&` untuk AND, `||` untuk OR, `!` untuk NOT). (`ch03-s11`)
+
+| Operator | Arti | Contoh |
+|---|---|---|
+| `==` | Sama dengan | `a == 10` |
+| `!=` | Tidak sama dengan | `a != 0` |
+| `<`, `<=` | Kurang dari / sama | `umur >= 17` |
+| `>`, `>=` | Lebih dari / sama | `skor < 100` |
+| `&&` | Logika DAN (*and*) | `x > 0 && x < 10` |
+| `\|\|` | Logika ATAU (*or*) | `status == 0 \|\| ulang == 1` |
+| `!` | Logika BUKAN (*not*) | `!selesai` |
+
+Hati-hati dua hal klasik:
+1. Jangan tertukar antara `=` (**mengisi nilai**) dan `==` (**membandingkan nilai**).
+2. Operator `&&` dan `||` bersifat **short-circuit**: pada `A && B`, jika `A` sudah salah, `B` tidak dieksekusi sama sekali (sangat berguna untuk mengecek `ptr != NULL && *ptr > 0` agar tidak mendereferensi `NULL`!).
+
+</TextbookLayer>
+
+### Operator `sizeof` dan Tipe `size_t`
+<TextbookLayer sourceRef="ch03-s12" title="Operator sizeof dan size_t">
+
+Operator `sizeof` memberi tahu **berapa byte ukuran memori** dari suatu tipe data atau variabel. Karena ukuran `int` atau `long` bisa berbeda antar OS dan prosesor, `sizeof` membuat kodemu portabel tanpa menebak angka.
+
+Nilai kembalian `sizeof` bertipe **`size_t`**, yakni tipe integer tak bertanda (*unsigned*) standar di C untuk menyatakan ukuran byte atau jumlah elemen. Untuk mencetak `size_t` lewat `printf()`, gunakan format specifier **`%zu`**:
+
+```c
+int a = 999;
+
+printf("Ukuran variabel a : %zu byte\n", sizeof a);
+printf("Ukuran int        : %zu byte\n", sizeof(int));    // Kurung wajib untuk nama tipe
+printf("Ukuran double     : %zu byte\n", sizeof(3.14));
+printf("Ukuran char       : %zu byte\n", sizeof(char));   // Selalu 1 byte
+```
+
+Penting: `sizeof` dievaluasi oleh compiler saat **compile time** (bukan saat program berjalan, kecuali pada *Variable-Length Array*), sehingga ekspresi di dalam `sizeof(a++)` tidak ikut dieksekusi saat runtime!
+
+</TextbookLayer>
+
+## Mengendalikan Alur Program (*Flow Control*)
+<TextbookLayer sourceRef="ch03-s13" title="Pengantar Blok Pernyataan">
+
+Setelah sebuah pernyataan `if`, `while`, atau `for`, C hanya menjalankan **satu statement** tepat di bawahnya—kecuali kamu membungkus beberapa statement memakai tanda kurung kurawal `{ ... }` (*compound statement*). Biasakan **selalu memakai `{ ... }`** walaupun isinya cuma satu baris:
+
+```c
+// Jebakan tanpa kurung kurawal:
+if (x == 10)
+    printf("Baris ini cuma jalan jika x == 10\n");
+    printf("AWAS: baris ini SELALU jalan walau menjorok ke dalam!\n");
+```
+
+Di C, indentasi spasi murni untuk manusia—compiler hanya melihat kurung kurawal `{ }`!
+
+</TextbookLayer>
+
+### Percabangan `if` - `else`
+<TextbookLayer sourceRef="ch03-s14" title="Percabangan if-else">
+
+Gunakan `if`, `else if`, dan `else` untuk memilih jalur eksekusi berdasarkan syarat rentang nilai atau logika apa pun:
+
+```c
+int nilai = 82;
+
+if (nilai >= 85) {
+    printf("Predikat: A\n");
+} else if (nilai >= 70) {
+    printf("Predikat: B\n");
+} else {
+    printf("Perlu perbaikan.\n");
+}
+```
+
+</TextbookLayer>
+
+### Perulangan `while` dan `do-while`
+<TextbookLayer sourceRef="ch03-s15" title="Loop while & do-while">
+
+Loop `while` menguji syarat **di awal** sebelum masuk ke blok kode—jika sejak awal syarat sudah salah, isi loop tidak dijalankan sama sekali. Sebaliknya, `do-while` (`ch03-s16`) menjalankan blok kode **minimal satu kali** lalu menguji syaratnya di bagian akhir:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    int i = 10;
+
+    // while: kondisi dicek dulu -> 10 < 10 salah -> tidak jalan sama sekali
+    while (i < 10) {
+        printf("while: %d\n", i);
+        i++;
+    }
+
+    // do-while: jalan sekali dulu baru cek kondisi di bawah
+    int r;
+    do {
+        r = rand() % 100;  // Ambil angka 0..99 minimal sekali sebelum dicek
+        printf("Keluar angka: %d\n", r);
+    } while (r != 37);
+}
+```
+
+<SourceFootnote id="ch03-fn003" label="Catatan tentang rand()">
+
+Jika program `rand()` di atas dijalankan berkali-kali, urutan angka yang keluar akan selalu sama karena `rand()` adalah generator pseudo-acak yang belum diberi *seed* awal berbeda (misalnya lewat `srand(time(NULL))`). Selain itu `rand()` bukan sumber acak kriptografis untuk aplikasi keamanan.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Perulangan `for`
+<TextbookLayer sourceRef="ch03-s17" title="Loop for">
+
+Untuk perulangan dengan pencacah (*counter*) yang jumlah atau polanya jelas, `for` menggabungkan inisialisasi, syarat berhenti, dan pembaruan dalam satu baris rapi:
+
+```c
+// Format: for (inisialisasi; syarat_lanjut; langkah_akhir_iterasi)
+for (int i = 0; i < 10; i++) {
+    printf("Iterasi ke-%d\n", i);
+}
+```
+
+Ketiga bagian `for` boleh dikosongkan. Menulis `for (;;)` menciptakan loop tak berujung (*infinite loop*) yang setara dengan `while (1)`.
+
+</TextbookLayer>
+
+### Percabangan `switch` dan Jebakan *Fall Through*
+<TextbookLayer sourceRef="ch03-s18" title="Percabangan switch">
+
+Jika kamu membandingkan **satu nilai integer** (`int`, `char`, atau `enum`) terhadap beberapa nilai konstan tetap, `switch` sering lebih bersih daripada rangkaian panjang `if-else if`:
+
+```c
+int kode_status = 2;
+
+switch (kode_status) {
+    case 0:
+        printf("Siap dijalankan.\n");
+        break;
+    case 1:
+        printf("Sedang memproses.\n");
+        break;
+    case 2:
+        printf("Selesai dengan sukses.\n");
+        break;
+    default:
+        printf("Status tidak dikenal.\n");
+        break;
+}
+```
+
+Aturan paling krusial di `switch`: **lupa memasang `break;` memicu *fall through***—eksekusi langsung bablas menjalankan `case` di bawahnya tanpa mengecek nilainya!
+
+```c
+switch (level) {
+    case 1:
+        printf("Akses dasar\n");
+        // Sengaja fall through (beri komentar agar pembaca & GCC tahu!)
+    case 2:
+        printf("Akses editor\n");
+        break;
+}
+```
+
+Jika memang sengaja melakukan *fall through* (seperti `case 1` ke `case 2` di atas), beri komentar eksplisit `// fall through` (atau di C23 gunakan atribut standar `[[fallthrough]];`) supaya programmer lain dan compiler tahu kamu tidak lupa menaruh `break`. Jangan gunakan `switch` untuk tipe *float* atau string (`char *`).
+
+</TextbookLayer>
+
+<CommonMistake title="Membaca Variabel Lokal Sebelum Diisi Nilai & Salah Ketik = vs ==">
+
+  <BehaviorBadge type="ub" /> Membaca variabel lokal sebelum diberi nilai (`int x; printf("%d", x);`) adalah *undefined behavior*—isi memorinya berupa nilai sampah tak menentu.
+
+  Kedua, menulis `if (x = 5)` bukan error sintaks di C! Operator `=` mengisi `5` ke `x` lalu ekspresinya menghasilkan nilai `5` (*true*), sehingga cabang `if` selalu dieksekusi. Selalu kompilasi dengan `-Wall` supaya GCC langsung memberi tahu jika terjadi kesalahan seperti ini.
+
+</CommonMistake>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch03-sizeof"
+  title="Menguji Ukuran Tipe Data (sizeof) dan Urutan ++i vs i++ di WSL"
+  goal="Mengamati ukuran aktual tipe data C di arsitektur x86-64 Linux sekaligus menguji perbedaan post-increment dan pre-increment."
+  filename="cek_ukuran_dan_ops.c"
+  steps={[
+    "Buat file cek_ukuran_dan_ops.c di ~/belajar-c memakai VS Code.",
+    "Salin kode di bawah ini.",
+    "Tebak dulu angka (i, j) dan (k, m) sebelum mengompilasi.",
+    "Kompilasi dengan gcc -Wall -Wextra dan jalankan."
+  ]}
+  starterCode={`#include <stdio.h>\n#include <stdbool.h>\n\nint main(void)\n{\n    int i = 10;\n    int j = 5 + i++;\n    int k = 10;\n    int m = 5 + ++k;\n\n    printf("sizeof(char)  = %zu byte\\n", sizeof(char));\n    printf("sizeof(int)   = %zu byte\\n", sizeof(int));\n    printf("sizeof(float) = %zu byte\\n", sizeof(float));\n    printf("sizeof(bool)  = %zu byte\\n", sizeof(bool));\n    printf("Post-increment: i=%d, j=%d\\n", i, j);\n    printf("Pre-increment : k=%d, m=%d\\n", k, m);\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -pedantic cek_ukuran_dan_ops.c -o cek_ukuran_dan_ops"
+  runCommand="./cek_ukuran_dan_ops"
+  predictionPrompt="Berapa pasangan nilai (i, j) dan (k, m) yang akan tercetak di dua baris terakhir?"
+  expectedOutput={`sizeof(char)  = 1 byte\nsizeof(int)   = 4 byte\nsizeof(float) = 4 byte\nsizeof(bool)  = 1 byte\nPost-increment: i=11, j=15\nPre-increment : k=11, m=16`}
+  explanation="Di j = 5 + i++, nilai lama i (10) dipakai dulu untuk 5 + 10 = 15, baru i naik ke 11. Di m = 5 + ++k, k dinaikkan dulu ke 11 sebelum dijumlahkan dengan 5 sehingga m = 16."
+  explorationQuestions={[
+    "Berapa ukuran sizeof(double) dan sizeof(char *) di sistem x86-64 WSL-mu?",
+    "Kenapa sizeof(char) selalu 1 byte di semua platform C, sedangkan sizeof(int) bisa berubah antar arsitektur?"
+  ]}
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch03-q1-switch"
+  question={'Jika x bernilai 1, apa output dari switch berikut? switch (x) { case 1: printf("A"); case 2: printf("B"); break; case 3: printf("C"); }'}
+  options={[
+    {
+      label: "AB",
+      feedback: "Benar! Tanpa break di akhir case 1, eksekusi meluncur (fall through) masuk ke case 2 dan mencetak B, lalu berhenti di break."
+    },
+    {
+      label: "A",
+      feedback: "Belum tepat. Case pada switch di C tidak berhenti otomatis di akhir bloknya; kamu harus menulis break."
+    },
+    {
+      label: "ABC",
+      feedback: "Salah. Pernyataan break di akhir case 2 menghentikan switch sebelum mencapai case 3."
+    }
+  ]}
+  correctIndex={0}
+/>

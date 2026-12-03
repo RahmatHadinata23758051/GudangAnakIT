@@ -1,0 +1,174 @@
+---
+bookId: "understanding-c"
+chapterId: "ch24"
+chapterNumber: 24
+slug: "24-operasi-bitwise"
+title: "Operasi Bitwise"
+originalTitle: "Bitwise Operations"
+part: "Bagian IV: Pointer Lanjutan, Bit & Teks"
+sourceFile: "upstream/bgc/src/bgc_part_2000_bitwise.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch00", "ch14"]
+learningObjectives:
+  - "Memakai operator bitwise (&, |, ^, ~) beserta assignment singkatnya (&=, |=, ^=) pada tipe integer."
+  - "Memahami mekanik operator geser bit (<< dan >>) beserta konversi integer promotions."
+  - "Membedakan bit-shift yang aman di unsigned vs undefined behavior dan implementation-defined behavior pada signed negatif atau pergeseran berlebih."
+  - "Menerapkan pola bitmask (set, clear, toggle, test) seperti izin berkas Unix dan register hardware."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import CompanionLayer from "@/components/learning/CompanionLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { BitByteExplorer } from "@/components/visualizers/BitByteExplorer";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Bagaimana sistem operasi Unix/Linux bisa menyimpan izin baca (r), tulis (w), dan eksekusi (x) cukup di dalam beberapa bit dari satu angka integer, lalu mengeceknya hanya dalam satu instruksi CPU?"
+/>
+
+<TextbookLayer sourceRef="ch24-intro" title="Manipulasi Data pada Tingkat Bit">
+
+Kekuatan C dalam pemrograman sistem, driver perangkat keras, dan kompresi data salah satunya bertumpu pada kemampuannya menyentuh bit individual di dalam variabel integer melalui **operator bitwise**. Simbol-simbol operator bitwise C ini bahkan diwarisi nyaris utuh oleh hampir seluruh bahasa modern (Python, JavaScript, Go, Rust).
+
+<SourceFootnote id="ch24-fn001" label="Warisan Operator Bitwise C">
+
+Bahasa modern memakai simbol `&`, `|`, `^`, `~`, `<<`, `>>` langsung mengikuti desain sintaks C sejak dekade 1970-an.
+
+</SourceFootnote>
+
+Coba eksplorasi dulu bagaimana pola bit 0 dan 1 membentuk angka desimal/hex melalui simulator di bawah sebelum masuk ke operatornya.
+
+</TextbookLayer>
+
+<BitByteExplorer client:visible />
+
+## Bitwise AND, OR, XOR, dan NOT
+<TextbookLayer sourceRef="ch24-s01" title="Operasi Logika Bit per Bit">
+
+Keempat operator ini hanya bekerja pada **tipe integer** (setelah compiler menjalankan *usual arithmetic conversions* pada operannya). Operasi dilakukan secara paralel pada setiap pasangan posisi bit ke-*i* secara independen:
+
+| Operasi | Operator | Makna Tiap Bit | Contoh |
+|---|---|---|---|
+| AND | `&` | `1` hanya jika kedua bit `1` | `a = b & c` |
+| OR | `\|` | `1` jika minimal salah satu bit `1` | `a = b \| c` |
+| XOR | `^` | `1` hanya jika kedua bit berbeda | `a = b ^ c` |
+| NOT (unary) | `~` | Membalik semua bit (`0` -> `1`, `1` -> `0`) | `a = ~c` |
+
+Operator biner `&`, `|`, `^` juga mendukung assignment singkat `&=`, `|=`, `^=` (mirip `+=`).
+
+</TextbookLayer>
+
+<CompanionLayer title="Empat Pola Bitmask Wajib Dikuasai" kind="intuition">
+
+Hampir seluruh manipulasi register hardware, flag Unix (`O_RDONLY | O_CREAT`), maupun header protokol jaringan memakai empat pola berikut dengan satu *bitmask* (misal `MASK = (1U << 2)`, yakni bit ke-2 = `0b00000100`):
+
+- **Set bit (nyalakan jadi 1)**: `flags |= MASK;`
+- **Clear bit (matikan jadi 0)**: `flags &= ~MASK;`
+- **Toggle bit (balik kondisi)**: `flags ^= MASK;`
+- **Test bit (cek status nyala)**: `if (flags & MASK)` -> non-nol bila bit target bernilai `1`.
+
+</CompanionLayer>
+
+## Pergeseran Bit (*Bitwise Shift*: `<<` dan `>>`)
+<TextbookLayer sourceRef="ch24-s02" title="Menggeser Pola Bit ke Kiri dan Kanan">
+
+Operator `<<` menggeser semua bit ke kiri, dan `>>` menggeser ke kanan (mendukung assignment singkat `<<=` dan `>>=`). Kedua operand wajib bertipe integer, dan masing-masing mengalami *integer promotions* terlebih dahulu sebelum digeser.
+
+Pada tipe **`unsigned`**, pergeseran kiri maupun kanan sangat bersih dan deterministik: bit kosong baru selalu diisi nol (`0`), dan pergeseran ke kiri sebanyak `k` bit identik dengan mengalikan dengan 2<sup>k</sup> (modulo ukuran bit), sementara geser kanan identik dengan pembagian bulat oleh 2<sup>k</sup>.
+
+Sebaliknya, pergeseran pada tipe **`signed`** menyimpan dua jebakan standar:
+
+1. <BehaviorBadge type="ub" /> **Undefined Behavior**: menggeser sejauh angka negatif (`x << -1`), menggeser sama atau melebihi lebar bit operand kiri yang telah dipromosikan (`uint32_t x = 1U << 32;` pada 32-bit!), maupun menggeser bilangan bertanda negatif ke kiri (`-1 << 1` di C11/C17).
+2. <BehaviorBadge type="impl" /> **Implementation-Defined Behavior**: menggeser bilangan bertanda negatif ke kanan (`-8 >> 1`) bergantung compiler/CPU—bisa menghasilkan *arithmetic shift* (mengisi bit kiri dengan `1` agar tetap negatif) atau *logical shift* (mengisi dengan `0`).
+
+Karena itu, **selalu gunakan tipe `unsigned` (`unsigned int` / `uint32_t`) setiap kali memanipulasi bit dan melakukan bit-shift!**
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Logical Shift vs Arithmetic Shift di Instruksi CPU x86-64"
+  assumptions="x86-64 Assembly (SHL / SHR / SAR), GCC -O2"
+>
+
+CPU x86-64 menyediakan dua instruksi geser kanan berbeda: `SHR` (*Shift Logical Right*) untuk tipe `unsigned` yang selalu menyisipkan `0` dari kiri, dan `SAR` (*Shift Arithmetic Right*) untuk tipe `signed` yang menduplikasi bit tanda MSB (*sign extension*) sehingga `-8 >> 1` menjadi `-4`. Standar ISO C menandainya *implementation-defined* agar tetap portabel ke arsitektur lawas yang tidak menyediakan *arithmetic shift* bawaan.
+
+</UnderTheHood>
+
+<CommonMistake title="Kesalahan Klasik: Tertukar antara && (Logika) dan & (Bitwise)">
+
+Misalkan `int a = 1; int b = 2;`. Ekspresi `a && b` bernilai `1` (keduanya bukan nol -> benar), sedangkan `a & b` bernilai `0` karena `0b01 & 0b10 == 0b00`! Perhatikan baik-baik apakah kamu sedang menguji kondisi logika (`&&` / `||`) atau menyaring bit (`&` / `|`).
+
+</CommonMistake>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch24-bitmask"
+  title="Simulasi Register Izin File & Manipulasi Bitmask di WSL"
+  goal="Mengamati cara kerja |=, &= ~, ^=, &, serta perbedaan tipe unsigned saat melakukan pergeseran bit."
+  filename="uji_bitmask.c"
+  steps={[
+    "Buat berkas uji_bitmask.c di ~/belajar-c.",
+    "Kompilasi dan jalankan untuk menyaksikan perubahan bit izin Read/Write/Execute."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <stdint.h>
+
+#define PERM_READ  (1U << 2)  /* 0b100 = 4 */
+#define PERM_WRITE (1U << 1)  /* 0b010 = 2 */
+#define PERM_EXEC  (1U << 0)  /* 0b001 = 1 */
+
+static void print_bin8(uint8_t v)
+{
+    for (int i = 7; i >= 0; i--) {
+        putchar(((v >> i) & 1U) ? '1' : '0');
+    }
+}
+
+int main(void)
+{
+    uint8_t mode = 0;
+    mode |= (PERM_READ | PERM_WRITE);
+    printf("Awal (R+W): "); print_bin8(mode); printf(" (%u)\\n", mode);
+
+    mode ^= PERM_EXEC;   /* Toggle execute jadi ON */
+    mode &= ~PERM_WRITE; /* Hapus write */
+    printf("Akhir(R+X): "); print_bin8(mode); printf(" (%u)\\n", mode);
+
+    printf("Boleh eksekusi? %s\\n", (mode & PERM_EXEC) ? "YA" : "TIDAK");
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_bitmask.c -o uji_bitmask"
+  runCommand="./uji_bitmask"
+  predictionPrompt="Berapa nilai desimal mode di baris Awal dan di baris Akhir setelah WRITE dimatikan dan EXEC dinyalakan?"
+  expectedOutput={`Awal (R+W): 00000110 (6)
+Akhir(R+X): 00000101 (5)
+Boleh eksekusi? YA`}
+  explanation="PERM_READ (4) | PERM_WRITE (2) = 6 (0b110). Men-toggle PERM_EXEC (1) menghasilkan 0b111 (7), lalu mematikan PERM_WRITE dengan &= ~2 menyisakan 0b101 (5)."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch24-q1-ubshift"
+  question="Manakah operasi bit-shift berikut yang termasuk Undefined Behavior di C17?"
+  options={[
+    {
+      label: "uint32_t x = 1U << 32;",
+      feedback: "Benar! Menggeser operand selebar 32 bit sebanyak 32 atau lebih (atau bilangan negatif) adalah Undefined Behavior."
+    },
+    {
+      label: "uint32_t x = 1U << 31;",
+      feedback: "Salah. Karena 1U bertipe unsigned, menggeser sebanyak 31 kali pada tipe 32-bit 100% legal dan menghasilkan 0x80000000."
+    },
+    {
+      label: "unsigned int x = 8U >> 2;",
+      feedback: "Salah. Menggeser operand unsigned ke kanan masih dalam batas lebar tipenya itu legal dan menghasilkan 2U."
+    }
+  ]}
+  correctIndex={0}
+/>

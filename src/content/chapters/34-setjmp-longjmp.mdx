@@ -1,0 +1,237 @@
+---
+bookId: "understanding-c"
+chapterId: "ch34"
+chapterNumber: 34
+slug: "34-setjmp-longjmp"
+title: "Long Jumps dengan setjmp dan longjmp"
+originalTitle: "Long Jumps with `setjmp`, `longjmp`"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_2900_jmp.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch16", "ch31"]
+learningObjectives:
+  - "Memahami cara setjmp() menyimpan titik penanda eksekusi ke jmp_buf dan mengapa ia tampak kembali dua kali."
+  - "Menggunakan longjmp(env, val) untuk melompat keluar melintasi call stack beserta aturan 0 -> 1."
+  - "Mematuhi kewajiban volatile pada variabel lokal yang diubah di antara setjmp() dan longjmp()."
+  - "Menghindari undefined behavior pada ekspresi setjmp() kompleks, frame yang sudah return, dan kebocoran VLA."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Pernyataan goto hanya dapat melompat di dalam satu fungsi yang sama. Bagaimana C (seperti yang dipakai interpreter Lua dan libpng saat terjadi fatal error) melompat keluar menembus lima lapis fungsi sekaligus ke handler pemulihan?"
+/>
+
+<TextbookLayer sourceRef="ch34-intro" title="Mekanisme Error Recovery Lintas Call Stack">
+
+Jika `goto` adalah lompatan lokal, **`setjmp()`** dan **`longjmp()`** di `<setjmp.h>` adalah mekanisme **lompatan non-lokal (*non-local jump*)** untuk langsung mundur menembus banyak lapisan pemanggilan fungsi menuju titik pemulihan di lapisan atas. Di kode aplikasi biasa ia jarang diperlukan, tetapi menjadi fondasi penanganan error di banyak library C besar (Lua, libpng, libjpeg, hingga implementasi coroutine/VM).
+
+</TextbookLayer>
+
+## Menggunakan `setjmp` dan `longjmp`
+<TextbookLayer sourceRef="ch34-s01" title="Bookmark Eksekusi yang Kembali Dua Kali">
+
+Pola kerjanya menggunakan variabel state bertipe opaque `jmp_buf env;`:
+
+1. Panggil **`setjmp(env)`** di titik pemulihan atas: ia merekam posisi eksekusi CPU ke `env` lalu **mengembalikan `0`** pada panggilan pertamanya.
+2. Jauh di dalam fungsi turunan, panggil **`longjmp(env, nilai_non_nol)`**: alur eksekusi seketika membongkar stack di tengah jalan dan "bangun" kembali tepat dari panggilan `setjmp(env)` tadi—kali ini `setjmp()` **mengembalikan nilai kedua** yang dikirim oleh `longjmp()`!
+
+```c
+#include <setjmp.h>
+#include <stdio.h>
+
+static jmp_buf env;
+
+static void depth2(void)
+{
+    puts("Masuk depth 2 -> memicu longjmp!");
+    longjmp(env, 3490);
+    puts("Baris ini tidak pernah dijalankan");
+}
+
+static void depth1(void)
+{
+    puts("Masuk depth 1");
+    depth2();
+}
+
+int main(void)
+{
+    switch (setjmp(env)) {
+        case 0:
+            puts("Bookmark terpasang (setjmp == 0)");
+            depth1();
+            break;
+        case 3490:
+            puts("Kembali mendarat di main dengan kode 3490!");
+            break;
+    }
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+## Jebakan Kritis `setjmp` / `longjmp`
+<TextbookLayer sourceRef="ch34-s02" title="Cara Kerja di Level Stack & Register">
+
+Secara konseptual, `setjmp()` menyimpan *stack pointer*, *program counter*, dan register penting ke `jmp_buf`, lalu `longjmp()` memulihkan semuanya sekaligus. Namun sifat melompat langsung melewati alur kontrol normal ini membawa banyak ranjau *undefined behavior* bila aturannya dilanggar.
+
+<SourceFootnote id="ch34-fn001" label="Abstraksi Register vs Standar C">
+
+Standar C tidak menyebut nama register spesifik (`RSP`, `RIP`); deskripsi di sini menggambarkan implementasi umum pada arsitektur stack konvensional.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Kewajiban `volatile` pada Variabel Lokal
+<TextbookLayer sourceRef="ch34-s03" title="Mengapa Nilai Variabel Lokal Bisa Kembali Usang?">
+
+<BehaviorBadge type="ub" /> Jika sebuah variabel lokal non-`static` di dalam fungsi pemanggil `setjmp()` **nilainya diubah di antara waktu pemanggilan `setjmp()` dan waktu pemanggilan `longjmp()`**, variabel tersebut **wajib dideklarasikan `volatile`**! Jika tidak, optimizer `-O2` bisa menyimpan variabel itu di register CPU sehingga saat `longjmp()` memulihkan snapshot register lama dari `jmp_buf`, nilainya mundur ke nilai lama (atau menjadi *indeterminate*):
+
+```c
+volatile int counter = 0; // WAJIB volatile jika diubah setelah setjmp()!
+if (setjmp(env) == 0) {
+    counter = 42;
+    fungsi_yang_longjmp();
+}
+// Setelah mendarat balik, counter dijamin tetap 42
+```
+
+<SourceFootnote id="ch34-fn002" label="Register Cache vs RAM Stack">
+
+Qualifier `volatile` memaksa setiap pembaruan langsung ditulis ke RAM stack (yang tidak ditimpa ulang oleh pemulihan register `longjmp()`).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Apa Saja yang Tidak Dipulihkan `longjmp()`?
+<TextbookLayer sourceRef="ch34-s04" title="Memori dan Resource yang Tidak Ikut Dibatalkan">
+
+`longjmp()` hanya menggulung posisi eksekusi dan pointer stack—ia **tidak** membatalkan efek samping global, tidak mereset flag `<fenv.h>`, dan **tidak otomatis membebaskan `malloc()` maupun menutup `fopen()`** yang telanjur dibuka di dalam fungsi-fungsi yang dilompati! Pastikan resource dikelola di luar atau di struktur arena yang masih terjangkau dari titik pemulihan.
+
+</TextbookLayer>
+
+### Aturan Penamaan dan Bentuk Ekspresi `setjmp()` yang Sah
+<TextbookLayer sourceRef="ch34-s05 ch34-s06" title="Empat Konteks Sintaks yang Diizinkan untuk setjmp()">
+
+<BehaviorBadge type="ub" /> Dilarang mendeklarasikan pengenal `extern` bernama `setjmp` atau melakukan `#undef setjmp`. Selain itu, `setjmp()` **tidak boleh diselipkan di dalam ekspresi majemuk** (seperti `if (x == 1 && setjmp(env) == 0)`). Standar C hanya mengizinkan `setjmp(env)` muncul dalam **empat bentuk**:
+
+1. Ekspresi pengendali penuh pada `if`, `switch`, `while`: `switch (setjmp(env))` / `if (setjmp(env))`
+2. Perbandingan langsung dengan konstanta integer sebagai kondisi penuh: `if (setjmp(env) == 0)`
+3. Dengan operator negasi `!`: `if (!setjmp(env))`
+4. Pernyataan berdiri sendiri (dengan atau tanpa cast `void`): `setjmp(env);`
+
+</TextbookLayer>
+
+### Kapan `longjmp()` Memicu Undefined Behavior & Aturan `0 -> 1`
+<TextbookLayer sourceRef="ch34-s07 ch34-s08" title="Jangan Pernah longjmp ke Frame yang Sudah Mati, atau Mengirim 0">
+
+<BehaviorBadge type="ub" /> Memanggil `longjmp(env, val)` memicu **undefined behavior** fatal apabila:
+
+- `setjmp(env)` belum pernah dipanggil (atau dipanggil di **thread berbeda**).
+- Fungsi yang memanggil `setjmp(env)` **sudah berakhir (`return`)** sebelum `longjmp()` dijalankan (atau sudah terlewati oleh `longjmp()` lain yang lebih tinggi)—karena stack frame-nya sudah hancur!
+- `longjmp()` dipanggil dari keluar scope VLA tempat `setjmp()` berada.
+
+Selain itu, jika kamu mengirim **`0`** sebagai argumen kedua (`longjmp(env, 0)`), standar C otomatis mengubah nilai baliknya menjadi **`1`**—sebab nilai `0` dicadangkan mutlak untuk menandai panggilan inisialisasi `setjmp()` pertama agar tidak memicu loop tanpa akhir!
+
+</TextbookLayer>
+
+### Interaksi `longjmp()` dan VLA
+<TextbookLayer sourceRef="ch34-s09" title="Risiko Memory Leak pada VLA">
+
+Jika eksekusi melompat memakai `longjmp()` melewati blok fungsi yang sedang memiliki *Variable-Length Array* (VLA) aktif, pada implementasi compiler yang mengalokasikan VLA di heap internal, memori VLA tersebut bisa bocor (*memory leak*) sampai proses berakhir.
+
+<SourceFootnote id="ch34-fn003" label="Alokasi Stack vs Heap pada VLA">
+
+Di GCC Linux VLA tinggal di stack (sehingga ikut tergulung `RSP`), tetapi standar ISO C tidak melarang compiler lain memakai heap internal untuk VLA.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Apa Isi Sebenarnya jmp_buf di Linux x86-64?"
+  assumptions="Linux x86-64 System V ABI; glibc setjmp/longjmp"
+>
+
+Pada x86-64 Linux, `jmp_buf` tidak menyalin seluruh isi RAM stack! Ia cukup merekam 8 register 64-bit milik pemanggil (*callee-saved registers* System V ABI: `RBX, RBP, R12, R13, R14, R15`, ditambah `RSP` dan alamat return `RIP`). Saat `longjmp(env, val)` dipanggil, beberapa instruksi `mov` memulihkan register-register tersebut (`RSP` langsung membuang seluruh stack frame turunan sekaligus!) lalu melompat kembali ke `RIP` sambil menaruh `val` di `RAX`.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch34-setjmp-volatile"
+  title="Menguji Efek Optimasi -O2 pada Variabel Non-Volatile vs Volatile di setjmp()"
+  goal="Menyaksikan langsung bagaimana compiler -O2 dapat memulihkan nilai register usang pada variabel lokal biasa setelah longjmp(), sedangkan volatile selalu mempertahankan pembaruan terbaru."
+  filename="uji_setjmp.c"
+  steps={[
+    "Buat berkas uji_setjmp.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan DENGAN -O2 (amati peringatan -Wclobbered dari GCC!) dan perhatikan perbedaan nilai plain_var vs vol_var setelah longjmp()."
+  ]}
+  starterCode={`#include <setjmp.h>
+#include <stdio.h>
+
+static jmp_buf env;
+
+static void trigger_abort(void)
+{
+    puts("Menemukan error mendalam di trigger_abort(), melompat mundur!");
+    longjmp(env, 0); /* Mengirim 0 sengaja -> diubah C menjadi 1! */
+}
+
+int main(void)
+{
+    int plain_var = 10;
+    volatile int vol_var = 10;
+
+    int rc = setjmp(env);
+    if (rc == 0) {
+        plain_var = 99;
+        vol_var = 99;
+        trigger_abort();
+    } else {
+        printf("Kembali lewat longjmp dengan rc = %d\\n", rc);
+        printf("plain_var = %d (bisa balik jadi 10 di -O2!), vol_var = %d (selalu 99)\\n",
+               plain_var, vol_var);
+    }
+    return 0;
+}`}
+  compileCommand="gcc -O2 -Wall -Wextra -std=c17 uji_setjmp.c -o uji_setjmp"
+  runCommand="./uji_setjmp"
+  predictionPrompt="Berapa nilai rc yang diterima main() jika longjmp(env, 0) dipanggil, dan berapakah nilai vol_var?"
+  expectedOutput={`Menemukan error mendalam di trigger_abort(), melompat mundur!
+Kembali lewat longjmp dengan rc = 1
+plain_var = 10 (bisa balik jadi 10 di -O2!), vol_var = 99 (selalu 99)`}
+  explanation="longjmp(env, 0) otomatis mengubah 0 menjadi 1. Pada -O2, GCC memperingatkan variable 'plain_var' might be clobbered by 'longjmp', dan nilai plain_var bisa kembali ke 10 dari register tersimpan, sementara vol_var (volatile) tetap 99 di RAM."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch34-q1-return-dead"
+  question="Apa yang terjadi jika fungsi setup() memanggil setjmp(global_env), lalu setup() selesai (return), baru kemudian main() memanggil longjmp(global_env, 1)?"
+  options={[
+    {
+      label: "Undefined behavior dan hampir pasti crash (SIGSEGV), karena stack frame milik setup() sudah dibongkar saat setup() return.",
+      feedback: "Benar! longjmp() memulihkan RSP dan RIP ke bingkai stack milik setup() yang sudah mati dan tertimpa data baru."
+    },
+    {
+      label: "C otomatis menghidupkan kembali stack frame setup() dari jmp_buf.",
+      feedback: "Salah. jmp_buf hanya mencatat pointer register RSP/RIP, tidak menyimpan salinan isi seluruh stack frame."
+    },
+    {
+      label: "longjmp() otomatis mengembalikan nilai -1 ke main() tanpa melompat.",
+      feedback: "Salah. longjmp() bertipe void (tidak pernah kembali ke pemanggilnya) dan melakukan lompatan mentah yang memicu UB jika frame target sudah musnah."
+    }
+  ]}
+  correctIndex={0}
+/>

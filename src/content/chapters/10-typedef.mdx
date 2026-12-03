@@ -1,0 +1,144 @@
+---
+bookId: "understanding-c"
+chapterId: "ch10"
+chapterNumber: 10
+slug: "10-typedef"
+title: "typedef: Membuat Alias Tipe Data"
+originalTitle: "`typedef`: Making New Types"
+sourceFile: "upstream/bgc/src/bgc_part_0750_typedef.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch08"]
+learningObjectives:
+  - "Membuat alias tipe memakai keyword typedef dan memahami aturan scope-nya."
+  - "Menggabungkan typedef dengan struct bernama maupun anonymous struct."
+  - "Memahami kenapa membungkus pointer di balik typedef sering mengaburkan keterbacaan kode."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Apakah typedef int bilangan; benar-benar menciptakan tipe baru yang terpisah dari int, atau sekadar memberi nama panggilan lain?">
+
+  Perhatikan bagaimana compiler memperlakukan variabel bertipe alias saat dicampur dengan tipe aslinya di bagian di bawah ini.
+
+</OpeningQuestion>
+
+## Apa yang Sebenarnya Dilakukan `typedef`? (`ch10-s00`, `ch10-s01`, `ch10-s02`)
+<TextbookLayer sourceRef="ch10-s00" title="Konsep Alias Tipe (typedef)">
+
+Kata kunci `typedef` **tidak menciptakan tipe data baru yang terpisah**. Ia hanya memberi **nama panggilan (alias)** untuk tipe data yang sudah ada—persis seperti `uint8_t` atau `size_t` di pustaka standar yang sebenarnya merupakan alias dari tipe dasar integer (`ch10-s01`).
+
+```c
+typedef int id_pengguna;  // Sekarang 'id_pengguna' adalah alias untuk 'int'
+
+id_pengguna user_a = 101;
+int user_b = user_a;      // 100% sah dan kompatibel karena keduanya sama-sama int
+```
+
+Aturan jangkauan (*scoping*) `typedef` (`ch10-s02`) mengikuti aturan scope variabel biasa: jika diletakkan di luar fungsi (*file scope* atau di file header `.h`), alias itu bisa dipakai di seluruh fungsi.
+
+</TextbookLayer>
+
+## Penggunaan Nyata di Dunia C (`ch10-s03`, `ch10-s04`, `ch10-s05`)
+<TextbookLayer sourceRef="ch10-s03" title="Praktik typedef Terbaik">
+
+Mengganti `int` menjadi kata acak jelas tidak berguna. Dalam proyek C sungguhan, `typedef` bersinar di dua skenario utama:
+
+### 1. Meringkas Penulisan `struct` (`ch10-s04`)
+
+Tanpa `typedef`, setiap kali mendeklarasikan variabel `struct`, kamu harus mengetik kata `struct` di depannya (`struct titik p;`). Kamu bisa meringkasnya lewat dua pola:
+
+```c
+// Pola 1: Tetap memberi tag nama 'struct Point' sekaligus alias 'Point'
+typedef struct Point {
+    int x;
+    int y;
+} Point;
+
+struct Point a;  // Sah
+Point b;         // Sah juga!
+
+// Pola 2: Anonymous struct tanpa tag nama
+typedef struct {
+    int x;
+    int y;
+} Koordinat;
+
+Koordinat lokasi = {.x = 20, .y = 40};
+// struct Koordinat salah;  // ERROR: struct anonim tidak punya tag nama!
+```
+
+<SourceFootnote id="ch10-fn001" label="Kapan Tetap Pakai Tag Nama struct?">
+
+Pola 1 (`typedef struct Node { ... } Node;`) wajib dipakai jika di dalam struct tersebut ada field pointer yang menunjuk ke dirinya sendiri (seperti *linked list* atau *tree*: `struct Node *next;`), karena alias `Node` di ujung bawah belum dikenal saat compiler sedang membaca isi di dalam `{ ... }`. Selain itu, banyak engineer tetap menyukai kejelasan eksplisit menulis `struct` di kode besar (seperti gaya kode kernel Linux) agar langsung terlihat mana yang `struct` dan mana tipe primitif.
+
+</SourceFootnote>
+
+### 2. Abstraksi Tipe yang Mudah Diganti (`ch10-s05`)
+
+Bayangkan sebuah mesin simulasi fisika memakai tipe koordinat pecahan di ratusan file. Jika dari awal kamu membuat satu alias di header:
+
+```c
+typedef float angka_presisi;
+
+angka_presisi jarak = 12.5f;
+```
+
+Saat nanti proyek membutuhkan presisi lebih tinggi, kamu cukup mengubah satu baris `typedef double angka_presisi;` tanpa harus mengedit ratusan deklarasi variabel di seluruh basis kode.
+
+</TextbookLayer>
+
+## Jebakan `typedef` untuk Pointer, Kapitalisasi, dan Array (`ch10-s06`, `ch10-s07`, `ch10-s08`)
+<TextbookLayer sourceRef="ch10-s06" title="Waspada typedef Pointer & Konvensi Nama">
+
+### Hindari Menyembunyikan Pointer di Balik `typedef`
+
+Secara sintaks, C mengizinkan kamu membuat alias pointer seperti:
+
+```c
+typedef int *intptr;
+
+int a = 10;
+intptr x = &a;  // Terlihat seperti variabel biasa, padahal pointer!
+```
+
+Praktik ini **umumnya tidak disarankan** (kecuali tipe *opaque* yang memang tidak boleh di-dereference langsung oleh pengguna library). Menyembunyikan `*` di dalam nama tipe menipu mata pembaca kode dan sering menimbulkan kebingungan saat digabung dengan `const`: `const intptr x` artinya pointer-nya yang `const` (`int *const`), bukan data `int` yang ditunjuk (`const int *`)! Biarkan tanda `*` selalu terlihat eksplisit.
+
+### Konvensi Kapitalisasi (`ch10-s07`)
+
+Standar C tidak mewajibkan gaya penulisan huruf tertentu. Di ekosistem C kamu akan menemui beberapa gaya:
+- `snake_case_t`: lazim di POSIX dan library standar C (`size_t`, `uint32_t`, `pthread_t`; catatan kecil: akhiran `_t` sebenarnya dipesan oleh konvensi POSIX).
+- `PascalCase` / `CamelCase`: sering dipakai di aplikasi dan game/GUI (`MyPoint`, `Vector3`).
+
+Pilih satu gaya yang sesuai dengan konvensi proyekmu lalu pakai secara konsisten.
+
+### `typedef` pada Array (`ch10-s08`)
+
+Kamu juga bisa men-`typedef` array berkapasitas tetap, misalnya `typedef int lima_int[5];`. Bentuk ini sangat jarang dipakai di kode harian karena menyembunyikan sifat array variabelnya dan bisa mengecoh saat dikirim ke fungsi (ingat: array tetap meluruh menjadi pointer saat menjadi parameter fungsi!).
+
+</TextbookLayer>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch10-q1-anon-struct"
+  question="Jika kamu menulis typedef struct { int x, y; } Point;, deklarasi variabel mana yang sah?"
+  options={[
+    {
+      label: "Point p;",
+      feedback: "Benar! Karena struct-nya anonim (tidak ada tag nama tepat setelah kata kunci struct), hanya nama alias Point yang tersedia."
+    },
+    {
+      label: "struct Point p;",
+      feedback: "Salah. Struct tersebut tidak memiliki tag nama; Point hanyalah nama alias typedef di akhir."
+    },
+    {
+      label: "Keduanya sama-sama sah.",
+      feedback: "Salah. Agar struct Point p; ikut sah, kamu harus menuliskan tag namanya di depan kurung kurawal: typedef struct Point { int x, y; } Point;."
+    }
+  ]}
+  correctIndex={0}
+/>

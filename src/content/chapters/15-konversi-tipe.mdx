@@ -1,0 +1,268 @@
+---
+bookId: "understanding-c"
+chapterId: "ch15"
+chapterNumber: 15
+slug: "15-konversi-tipe"
+title: "Tipe Data III: Konversi Tipe"
+originalTitle: "Types III: Conversions"
+sourceFile: "upstream/bgc/src/bgc_part_1100_types_3.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+prerequisites: ["ch14"]
+learningObjectives:
+  - "Mengonversi angka ke string dengan aman memakai snprintf() dan string ke angka memakai keluarga strtol()."
+  - "Memahami alasan matematis mengapa ekspresi '5' - '0' menghasilkan integer 5."
+  - "Menguasai aturan Integer Promotions, Usual Arithmetic Conversions, dan jebakan pencampuran signed/unsigned."
+  - "Menempatkan cast eksplisit secara tepat dan minimal (misalnya (void *)p untuk printf %p)."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<TextbookLayer sourceRef="ch15-s00" title="Peta Konversi Tipe di C">
+
+Program nyata hampir selalu perlu mengubah bentuk data: membaca teks input pengguna jadi integer, mencampur `int` dan `double` di rumus fisika, atau menyalurkan pointer data ke fungsi generik `void *`. Di C, ada dua jalur besar: konversi **teks/string** lewat fungsi library, serta konversi **numerik dan pointer** yang sering dijalankan compiler di balik layar.
+
+</TextbookLayer>
+
+## Konversi ke dan dari String
+<TextbookLayer sourceRef="ch15-s01" title="String Tidak Otomatis Jadi Angka">
+
+Berbeda dengan konversi antar-angka yang mulus, C tidak pernah mengubah string `"42"` menjadi angka `42` secara otomatis. Kamu wajib memanggil fungsi pustaka standar untuk mem-parsing karakter satu per satu atau memformat angka kembali menjadi byte teks.
+
+</TextbookLayer>
+
+### Mengubah Angka Menjadi String: `snprintf()`
+<TextbookLayer sourceRef="ch15-s02" title="Memformat Angka ke Buffer String dengan Aman">
+
+Untuk menulis angka ke dalam buffer string, pakai `snprintf()` (*string-n-printf*) daripada `sprintf()`. Keduanya memakai format specifier yang sama persis dengan `printf()` (`%d`, `%f`, `%zu`), namun `snprintf()` meminta batas ukuran maksimum buffer (termasuk byte terminator `'\0'`) sehingga mustahil menulis lewat ujung array (*buffer overflow*).
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    char s[16];
+    float f = 3.14159f;
+
+    // Tulis paling banyak sizeof s byte (termasuk '\0')
+    snprintf(s, sizeof s, "%.4f", f);
+
+    printf("String hasil: %s\n", s); // String hasil: 3.1416
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+### Mengubah String Menjadi Angka: `atoi()` vs `strtol()`
+<TextbookLayer sourceRef="ch15-s03" title="Parsing String Angka Secara Aman dengan strtol()">
+
+Di `<stdlib.h>` tersedia dua keluarga fungsi untuk mengubah teks menjadi angka:
+
+1. **Keluarga `atoi()`** (`atoi`, `atof`, `atol`, `atoll`): praktis secara sintaks, tetapi **tidak memberi tahu jika terjadi error** dan memicu <BehaviorBadge type="ub" /> *undefined behavior* bila input melampaui rentang tipe (atau mengembalikan `0` saat diberi teks seperti `"abc"` sehingga sulit dibedakan dari input `"0"` asli).
+
+| Fungsi | Mengubah String ke |
+|---|---|
+| `atoi` | `int` |
+| `atof` | `double` |
+| `atol` | `long int` |
+| `atoll` | `long long int` |
+
+<SourceFootnote id="ch15-fn001" label="Asal Nama atoi()">
+
+Awalan `a` pada `atoi` berasal dari *ASCII-to-integer*—peninggalan masa awal Unix ketika hampir semua teks dikodekan dalam ASCII.
+
+</SourceFootnote>
+
+2. **Keluarga `strtol()`** (*string-to-long*): jauh lebih unggul untuk kode produksi karena bebas *undefined behavior* pada input kacau, mendukung berbagai basis bilangan (2 sampai 36, atau 0 untuk deteksi otomatis `0x`/`0`), dan sanggup menunjuk karakter pertama yang gagal diparsing lewat *pointer-to-pointer* (`char **endptr`).
+
+| Fungsi | Mengubah String ke |
+|---|---|
+| `strtol` / `strtoll` | `long int` / `long long int` |
+| `strtoul` / `strtoull` | `unsigned long int` / `unsigned long long int` |
+| `strtof` / `strtod` / `strtold` | `float` / `double` / `long double` |
+
+Berikut contoh lengkap validasi input string memakai `strtoul()` beserta penunjuk posisi karakter yang tidak sah:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    const char *biner = "101010";
+    printf("Basis 2 -> %lu\n", strtoul(biner, NULL, 2)); // 42
+
+    const char *s = "34x90";
+    char *badchar;
+
+    // Kirim alamat &badchar (char **) agar strtoul bisa mengarahkannya ke 'x'
+    unsigned long int x = strtoul(s, &badchar, 10);
+
+    if (badchar == s) {
+        printf("Tidak ada digit valid sama sekali.\n");
+    } else if (*badchar != '\0') {
+        printf("Konversi parsial: %lu (berhenti di '%c')\n", x, *badchar);
+    } else {
+        printf("Sukses penuh: %lu\n", x);
+    }
+
+    return 0;
+}
+```
+
+Jika seluruh string berhasil diparsing bersih dari awal sampai akhir, `*badchar` akan menunjuk tepat ke terminator `'\0'`. (Untuk produksi kritis, periksa juga `errno == ERANGE` jika angka terlalu besar untuk ditampung `unsigned long`).
+
+</TextbookLayer>
+
+## Konversi Karakter Digit `char` (`'5'` vs `5`)
+<TextbookLayer sourceRef="ch15-s04" title="Trik Pengurangan '0' untuk Digit Tunggal">
+
+Karakter `'5'` di dalam petik tunggal tidak bernilai `5`, melainkan nilai kode karakternya (`53` di ASCII/UTF-8). Namun standar C <BehaviorBadge type="iso" /> **menjamin mutlak bahwa sepuluh karakter digit `'0'` sampai `'9'` selalu menempati kode angka yang berurutan**:
+
+`'0' = 48, '1' = 49, ..., '5' = 53, ..., '9' = 57`
+
+Karena posisinya berurutan rapat tanpa celah, kita bisa mengubah karakter digit menjadi angka (dan sebaliknya) hanya dengan menguranginya atau menambahkannya dengan `'0'`:
+
+```c
+char c = '6';
+int nilai = c - '0';      // 54 - 48 = 6
+
+int angka = 6;
+char digit = angka + '0'; // 6 + 48 = 54 ('6')
+```
+
+</TextbookLayer>
+
+## Konversi Numerik
+<TextbookLayer sourceRef="ch15-s05" title="Aturan Dasar Pergantian Tipe Numerik">
+
+Ketika nilai numerik dipindahkan ke tipe numerik lain (baik secara otomatis oleh compiler maupun lewat operator assignment `=` atau cast), C mengikuti aturan spesifik bergantung pada apakah tujuannya boolean, integer, atau floating-point.
+
+</TextbookLayer>
+
+### Konversi ke Boolean
+<TextbookLayer sourceRef="ch15-s06" title="Boolean: Nol vs Bukan Nol">
+
+Mengonversi nilai numerik atau pointer ke `_Bool` / `bool` hanya mengenal dua hasil: `0` tetap menjadi `0` (`false`), sedangkan **nilai selain nol apa pun** (termasuk negatif seperti `-5`) berubah menjadi tepat `1` (`true`).
+
+</TextbookLayer>
+
+### Konversi Integer ke Integer
+<TextbookLayer sourceRef="ch15-s07" title="Overflow Modulo Unsigned vs Implementation-Defined Signed">
+
+- **Ke tipe `unsigned`**: Jika nilainya terlalu besar atau negatif dan tidak muat di tipe tujuan, nilainya otomatis membungkus (*wrap around* modulo 2<sup>n</sup>)—secara praktis, bit-bit atas yang berlebih dibuang sehingga tersisa bit bawahnya (contoh: 16-bit `0x1234` dipotong menjadi 8-bit `0x34`).
+- **Ke tipe `signed`**: Jika nilainya tidak muat di rentang tipe *signed* tujuan, perilakunya bersifat <BehaviorBadge type="impl" /> *implementation-defined* (bisa mengejutkan secara portabilitas, walau pada arsitektur *two's complement* umumnya compiler juga sekadar memotong bit atas dan menafsirkan bit tanda MSB sisanya—misalnya `unsigned char` `192` / `0b11000000` menjadi `signed char` `-64`).
+
+</TextbookLayer>
+
+### Konversi antara Integer dan Floating-Point
+<TextbookLayer sourceRef="ch15-s08" title="Pemotongan Pecahan dan Risiko Overflow">
+
+- **Floating-point ke integer**: Bagian di belakang koma langsung dipotong (*truncated* menuju nol, jadi `3.9` menjadi `3` dan `-3.9` menjadi `-3`). Namun jika nilai sebelum koma melampaui rentang tipe integer tujuan, hasilnya <BehaviorBadge type="ub" /> *undefined behavior*!
+- **Integer/float ke tipe floating-point lain**: C mengambil nilai representasi terdekat yang tersedia pada tipe tujuan; jika melebihi jangkauan maksimum tipe floating-point tujuan, hasilnya juga <BehaviorBadge type="ub" /> *undefined behavior*.
+
+</TextbookLayer>
+
+## Konversi Implisit (Otomatis oleh Compiler)
+<TextbookLayer sourceRef="ch15-s09" title="Mengapa Tipe Kecil dan Campuran Bisa Bekerja">
+
+Compiler C sering menaikkan atau menyamakan tipe operan secara diam-diam sebelum menjalankan instruksi aritmetika CPU. Ada dua mekanisme standar di balik ini.
+
+</TextbookLayer>
+
+### Integer Promotions
+<TextbookLayer sourceRef="ch15-s10" title="Promosi Tipe Kecil (char / short) ke int">
+
+Pada ekspresi aritmetika, operasi unary `+`/`-`, atau argumen variadic seperti `printf()`, tipe yang lebih sempit daripada `int` (`_Bool`, `char`, `short`) otomatis dipromosikan menjadi `int` (atau `unsigned int` jika `int` tidak sanggup menampung semua nilainya).
+
+```c
+char x = 10, y = 20;
+int i = x + y; // x dan y masing-masing dipromosikan ke int sebelum dijumlahkan
+```
+
+</TextbookLayer>
+
+### Usual Arithmetic Conversions
+<TextbookLayer sourceRef="ch15-s11" title="Aturan Penyamaan Tipe pada Operator Biner">
+
+Ketika operator biner (seperti `+`, `*`, `<`) mempertemukan dua tipe numerik berbeda, standar C §6.3.1.8 <BehaviorBadge type="iso" /> menyamakan tipe keduanya mengikuti aturan berjenjang:
+
+1. **Floating-point menang atas integer**: Jika salah satu operan `long double`, `double`, atau `float`, operan satunya ikut dikonversi naik ke tipe floating-point tersebut (contoh: `3 + 1.2` -> `3.0 + 1.2` bertipe `double`).
+2. **Sesama integer**: Jalankan *integer promotions* dulu, lalu jika tipe masih berbeda, samakan ke tipe berperingkat lebih tinggi. **Jebakan besar**: jika bertemu `signed` dan `unsigned` dengan lebar sama (misalnya `int` vs `unsigned int`), `signed` otomatis diubah menjadi `unsigned`!
+
+<CommonMistake title="Jebakan Klasik Pencampuran Signed dan Unsigned (-1 < 1U)">
+
+Coba tebak hasil dari ekspresi `(-1 < 1U)` di C: secara logika matematika tentu benar (`true`), tetapi hasilnya di C adalah **`0` (`false`)**! Mengapa? Karena `1U` bertipe `unsigned int`, sehingga `-1` ikut dikonversi menjadi `unsigned int`—pola bit `-1` (`0xFFFFFFFF` di 32-bit) ditafsirkan ulang sebagai `UINT_MAX` (`4294967295`), yang jelas lebih besar daripada `1U`. Aktifkan flag `-Wextra` / `-Wsign-compare` di GCC agar compiler memperingatkanmu tiap kali membandingkan signed dan unsigned.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+### Konversi Pointer `void *`
+<TextbookLayer sourceRef="ch15-s12" title="Konversi Otomatis dari dan ke void *">
+
+Di C (berbeda dengan C++), tipe pointer `void *` dikonversi secara implisit dari dan ke tipe pointer objek mana pun tanpa perlu cast:
+
+```c
+int x = 10;
+void *p = &x; // int * -> void * (otomatis)
+int *q = p;   // void * -> int * (otomatis di C)
+```
+
+</TextbookLayer>
+
+## Konversi Eksplisit
+<TextbookLayer sourceRef="ch15-s13" title="Meminta Perubahan Tipe Secara Sadar">
+
+Konversi eksplisit terjadi saat kita menugaskan ekspresi ke variabel bertipe berbeda (`int a = 3.9;`) atau memaksanya langsung di tengah ekspresi dengan operator *cast*.
+
+</TextbookLayer>
+
+### Operator Cast `(tipe)`
+<TextbookLayer sourceRef="ch15-s14" title="Kapan Harus (dan Tidak Perlu) Memakai Cast">
+
+Kamu bisa mengubah tipe suatu ekspresi seketika dengan menulis nama tipe di dalam tanda kurung di depannya: `(long int)x`.
+
+Kapan cast sebenarnya tidak perlu vs kapan memang wajib dipakai?
+
+- **Tidak perlu**: saat mengonversi dari/ke `void *` di assignment atau parameter fungsi (misalnya menulis `const int *a = elem1;` di dalam comparator `qsort()` jauh lebih bersih daripada `*((const int *)elem1)`).
+- **Wajib atau sangat disarankan** pada tiga situasi ini:
+  1. **Mencetak alamat pointer dengan `%p`**: `%p` secara ketat menuntut argumen `void *`, jadi tulis `printf("%p\n", (void *)p);` agar bebas peringatan `-Wformat`.
+  2. **Menghindari pembagian integer**: menulis `(double)total / jumlah` agar tidak terpotong ke pembagian bilangan bulat.
+  3. **Fungsi klasifikasi karakter `<ctype.h>`**: fungsi seperti `isalpha()` dan `toupper()` menerima `int` tetapi hanya terdefinisi untuk nilai `unsigned char` (`0..255`) atau `EOF`—mengirim `char` bertanda yang bernilai negatif (byte non-ASCII UTF-8) memicu <BehaviorBadge type="ub" /> *undefined behavior*! Selalu tulis `isalpha((unsigned char)c)`.
+
+<UnderTheHood title="Apakah Cast Sekadar Mengubah Cara Pandang atau Mengubah Pola Bit?">
+
+Cast dari `int *` ke `unsigned char *` tidak menghasilkan instruksi CPU apa pun; alamatnya tetap sama persis, compiler hanya mengganti aturan interpretasi byte di alamat tersebut. Sebaliknya, cast dari `int` ke `double` memicu instruksi CPU konversi khusus (seperti `cvtsi2sd` di x86-64) yang benar-benar menyusun ulang bit integer menjadi format sign/exponent/mantissa IEEE-754!
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch15-q1-unsigned-cmp"
+  question="Apa hasil ekspresi (-1 < 1U) di C karena aturan Usual Arithmetic Conversions?"
+  options={[
+    {
+      label: "0 (false) — karena -1 dikonversi ke unsigned int menjadi angka sangat besar (UINT_MAX) sebelum dibandingkan dengan 1U.",
+      feedback: "Tepat sekali! Saat mencampur signed int dan unsigned int, signed int dikonversi ke unsigned int. -1 berubah menjadi UINT_MAX (4294967295 pada 32-bit), yang jauh lebih besar dari 1U. Selalu aktifkan -Wextra / -Wsign-compare di GCC!"
+    },
+    {
+      label: "1 (true) — karena -1 selalu kurang dari 1.",
+      feedback: "Jebakan klasik C! Secara matematis memang benar, tapi di C pencampuran signed dan unsigned mempromosikan -1 menjadi unsigned int."
+    },
+    {
+      label: "Error kompilasi.",
+      feedback: "Tidak, kode itu sah secara sintaks, tapi compiler memberi peringatan jika -Wextra atau -Wsign-compare aktif."
+    }
+  ]}
+  correctIndex={0}
+/>

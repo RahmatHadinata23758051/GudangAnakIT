@@ -1,0 +1,439 @@
+---
+bookId: "understanding-c"
+chapterId: "ch12"
+chapterNumber: 12
+slug: "12-alokasi-memori-manual"
+title: "Alokasi Memori Manual (Heap)"
+originalTitle: "Manual Memory Allocation"
+sourceFile: "upstream/bgc/src/bgc_part_0850_malloc.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch11"]
+learningObjectives:
+  - "Membedakan automatic storage (stack) dan alokasi dinamis (heap) dari segi masa hidup serta ukurannya."
+  - "Mengalokasikan, mengubah ukuran, dan membebaskan memori secara aman dengan malloc(), calloc(), realloc(), dan free()."
+  - "Mencegah bug kritis: memory leak, use-after-free, double free, dan hilangnya pointer saat realloc() gagal."
+  - "Menggunakan Valgrind / AddressSanitizer di WSL Ubuntu untuk mengaudit kebocoran memori."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { HeapAllocatorSim } from "@/components/visualizers/HeapAllocatorSim";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kalau kamu menulis p = realloc(p, ukuran_baru); lalu RAM penuh sehingga realloc() mengembalikan NULL, apa nasib blok memori lamamu?">
+
+  Nilai di variabel `p` baru saja tertimpa `NULL`. Apakah `realloc()` otomatis membebaskan blok lama kalau ia gagal, atau alamat blok lama itu justru hilang selamanya dan menjadi *memory leak*?
+
+</OpeningQuestion>
+
+<TextbookLayer sourceRef="ch12-s00" title="Mengapa Memori Manual Dibutuhkan">
+
+Bahasa seperti Python, JavaScript, atau Go memanjakan kita lewat *garbage collector*: kita bikin objek sesukanya, dan runtime yang repot membersihkan memori setelah objek itu tidak lagi dirujuk.
+
+Di C, tidak ada garbage collector. Sebagai gantinya, C membedakan dua wilayah utama penyimpanan data:
+
+1. **Stack (*automatic storage duration*)**: Variabel lokal biasa hidup otomatis di dalam stack frame fungsi, lalu otomatis musnah saat fungsi selesai (`return`). Ukurannya relatif kecil (umumnya 8 MB di Linux) dan biasanya harus diketahui saat kompilasi.
+2. **Heap (*allocated storage duration*)**: Gudang memori raksasa yang bertahan lintas pemanggilan fungsi hingga **kamu sendiri membebaskannya secara eksplisit** dengan `free()`, atau hingga proses berakhir. Kamu juga menentukan ukurannya saat program sudah berjalan (*runtime*).
+
+Kebebasan ini membuat C sangat cepat dan hemat sumber daya, tapi seluruh disiplin pembersihannya ada di pundakmu.
+
+</TextbookLayer>
+
+## Mengalokasikan dan Membebaskan: `malloc()` dan `free()`
+<TextbookLayer sourceRef="ch12-s01" title="Pasangan Wajib malloc() dan free()">
+
+Fungsi-fungsi alokasi memori hidup di `<stdlib.h>`. Untuk memesan blok memori di heap, panggil `malloc(size_t size)` (*memory allocate*) dengan jumlah byte yang diinginkan. Ia mengembalikan `void *` menuju awal blok memori tersebut.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    // Pesan ruang seukuran satu int (4 byte di x86-64)
+    int *p = malloc(sizeof *p);
+    if (p == NULL) {
+        return 1;
+    }
+
+    *p = 12;
+    printf("%d\n", *p);
+
+    free(p);  // Kembalikan blok ke allocator
+    p = NULL; // Putus pointer agar tidak jadi dangling pointer
+
+    // *p = 99; <-- JANGAN PERNAH! Use-after-free = undefined behavior
+    return 0;
+}
+```
+
+Perhatikan pola `malloc(sizeof *p)` alih-alih `malloc(sizeof(int))`. Menulis `sizeof *p` memastikan ukuran byte otomatis ikut berubah kalau suatu hari tipe `p` diganti dari `int *` menjadi `long *` atau `double *`, tanpa risiko salah ketik.
+
+Dua aturan ketat dari `malloc()` dan `free()` <BehaviorBadge type="iso" />:
+
+- **Isi memori dari `malloc()` tidak dinolkan**: nilainya masih tak tentu (*indeterminate*) atau sisa data lama dari alokasi sebelumnya. Jangan pernah membacanya sebelum menulis nilai awal.
+- **Setiap alamat dari `malloc()`/`calloc()`/`realloc()` hanya boleh di-`free()` tepat satu kali**. Memanggil `free(NULL)` dijamin aman (tidak melakukan apa-apa), itulah sebabnya menyetel `p = NULL;` setelah `free(p);` sangat membantu mencegah *double free*.
+
+</TextbookLayer>
+
+<HeapAllocatorSim client:visible />
+
+## Wajib Memeriksa Kembalian `NULL`
+<TextbookLayer sourceRef="ch12-s02" title="Memeriksa Kegagalan Alokasi">
+
+Apa yang terjadi kalau RAM sistem dan swap penuh sehingga allocator menolak permintaan `malloc()`? Semua fungsi alokasi heap di C memberi sinyal gagal dengan mengembalikan `NULL`.
+
+Jika kamu nekat menulis `*p = 12;` ketika `p == NULL`, program akan memicu <BehaviorBadge type="ub" /> *undefined behavior* dan hampir pasti crash langsung (`Segmentation fault`). Selalu periksa kegagalan alokasi segera setelah memanggil `malloc()`, `calloc()`, atau `realloc()`:
+
+```c
+int *x = malloc(sizeof *x);
+if (x == NULL) {
+    fprintf(stderr, "Gagal mengalokasikan memori\n");
+    return 1;
+}
+```
+
+<SourceFootnote id="ch12-fn001" label="Catatan Memori Linux (Overcommit)">
+
+Di Linux modern dengan pengaturan *memory overcommit* default, `malloc()` terkadang tetap mengembalikan pointer non-NULL meski RAM fisik pas-pasan—kernel baru benar-benar memetakan halaman fisik saat memorinya mulai disentuh. Meski begitu, pemeriksaan `if (x == NULL)` tetap wajib untuk kehandalan saat memesan blok raksasa atau di sistem tanpa overcommit.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Mengalokasikan Array Dinamis di Heap
+<TextbookLayer sourceRef="ch12-s03" title="Array Dinamis dengan malloc()">
+
+Di heap tidak ada konstruksi "array" khusus yang terpisah; kamu cukup memesan satu blok kontigu sebesar `jumlah_elemen * sizeof *pointer`. Karena array juga disimpan bersebelahan di memori, pointer hasil `malloc()` dapat langsung diindeks dengan `p[i]`!
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    size_t n = 10;
+    int *p = malloc(n * sizeof *p); // Ruang untuk 10 int bersebelahan
+    if (p == NULL) {
+        return 1;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        p[i] = (int)(i * 5);
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        printf("%d\n", p[i]);
+    }
+
+    free(p);
+    p = NULL;
+    return 0;
+}
+```
+
+<UnderTheHood title="Bagaimana Allocator Tahu Berapa Byte yang Harus Dibebaskan saat free(p)?">
+
+Kamu cuma mengirim alamat `p` ke `free(p)` tanpa menyebutkan ukurannya lagi. Kok `free()` tahu harus membebaskan 40 byte, bukan 4 byte atau 400 byte? Saat `malloc()` di glibc (`ptmalloc2` di Ubuntu) mengalokasikan 40 byte, allocator sebenarnya memesan sedikit lebih besar dan menaruh **metadata header** tepat di beberapa byte *sebelum* alamat `p` yang dikembalikan ke programmu—mencatat ukuran blok (chunk size) dan status terpakai. Inilah alasan mengapa *buffer overflow* menulis lewat batas akhir satu blok atau mengirim pointer yang bukan berasal dari `malloc()` merusak header chunk heap di sekitarnya.
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+## Alternatif Bersih: `calloc()`
+<TextbookLayer sourceRef="ch12-s04" title="Mengnolkan Memori Sejak Awal dengan calloc()">
+
+Jika kamu mengalokasikan array dan ingin seluruh byte-nya langsung bernilai `0` sejak awal, gunakan `calloc(size_t nmemb, size_t size)` (*clear allocate*):
+
+1. Ia menerima **dua argumen**: jumlah elemen dan ukuran satu elemen. (Keunggulan ekstra: allocator juga langsung memeriksa risiko *integer overflow* saat mengalikan kedua angka tersebut.)
+2. Ia menjamin seluruh byte di blok hasil alokasi diisi nol (`0x00`).
+
+```c
+// Memesan 10 int dan otomatis mengisi semuanya dengan 0
+int *p = calloc(10, sizeof *p);
+if (p == NULL) {
+    return 1;
+}
+
+// Pola yang setara menggunakan malloc + memset:
+int *q = malloc(10 * sizeof *q);
+if (q != NULL) {
+    memset(q, 0, 10 * sizeof *q);
+}
+```
+
+Meski isi nol di setiap byte dijamin standar C untuk tipe integer maupun floating-point IEEE-754 standar di platform modern, jangan mengandalkan pola bit serba-nol untuk hal non-portabel jika arsitektur target memiliki representasi `NULL` khusus (sangat langka di luar sistem klasik/embedded tertentu).
+
+</TextbookLayer>
+
+## Mengubah Ukuran Blok yang Sudah Ada: `realloc()`
+<TextbookLayer sourceRef="ch12-s05" title="Memperbesar atau Memperkecil Blok dengan realloc()">
+
+Kadang di tengah jalan kamu baru sadar buffer yang sudah dipesan kekecilan. Fungsi `realloc(void *ptr, size_t new_size)` memperbesar (atau memperkecil) blok yang sebelumnya dialokasikan dengan `malloc()`, `calloc()`, atau `realloc()`:
+
+- Kalau ruang kosong tepat di sebelah blok lama cukup, allocator memperluasnya di tempat (alamatnya tetap).
+- Kalau sempit, allocator memesan blok baru di tempat lain, menyalin data lama hingga batas ukuran terkecilnya, membebaskan blok lama, lalu mengembalikan alamat baru.
+- **Byte tambahan saat blok diperbesar tidak dinolkan** (nilainya masih tak tentu).
+
+Kunci keselamatan saat memanggil `realloc()`: **selalu tampung hasilnya ke pointer sementara terlebih dahulu!**
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    size_t kapasitas = 20;
+    float *p = malloc(kapasitas * sizeof *p);
+    if (p == NULL) {
+        return 1;
+    }
+
+    for (size_t i = 0; i < kapasitas; i++) {
+        p[i] = i / 20.0f;
+    }
+
+    // Perbesar kapasitas jadi 40 elemen
+    size_t kapasitas_baru = 40;
+    float *tmp = realloc(p, kapasitas_baru * sizeof *tmp);
+    if (tmp == NULL) {
+        printf("Gagal memperbesar alokasi!\n");
+        free(p); // Blok lama masih utuh di p dan wajib dibebaskan
+        return 1;
+    }
+
+    p = tmp; // Aman diperbarui setelah dipastikan bukan NULL
+
+    for (size_t i = 20; i < kapasitas_baru; i++) {
+        p[i] = 1.0f + (i - 20) / 20.0f;
+    }
+
+    for (size_t i = 0; i < kapasitas_baru; i++) {
+        printf("%.2f\n", p[i]);
+    }
+
+    free(p);
+    p = NULL;
+    return 0;
+}
+```
+
+Kalau tadi kita langsung menulis `p = realloc(p, ...)` dan hasilnya `NULL`, alamat blok lama di `p` bakal tertimpa `NULL` sementara blok lamanya **tetap terkunci di heap**. Itu langsung melahirkan *memory leak*.
+
+</TextbookLayer>
+
+## Pola Nyata: Membaca Baris dengan Panjang Tak Terbatas
+<TextbookLayer sourceRef="ch12-s06" title="Studi Kasus Buffer Dinamis (readline)">
+
+Salah satu kekuatan terbesar `realloc()` adalah menangani input teks yang panjangnya tidak kita ketahui di awal. Strategi standarnya adalah menggandakan kapasitas buffer (`bufsize *= 2`) setiap kali penuh—agar jumlah salinan mahal dari `realloc()` tidak terlalu sering terjadi (kompleksitas teramortisasi O(1)):
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+// Membaca satu baris dengan panjang sembarang.
+// Mengembalikan pointer hasil malloc(), atau NULL saat EOF/error.
+// Pemanggil wajib memanggil free() pada nilai kembaliannya.
+char *baca_baris(FILE *fp)
+{
+    size_t offset = 0;
+    size_t bufsize = 4; // Dimulai kecil untuk mendemonstrasikan pertumbuhan buffer
+    char *buf = malloc(bufsize);
+
+    if (buf == NULL) {
+        return NULL;
+    }
+
+    int c;
+    while ((c = fgetc(fp)) != '\n' && c != EOF) {
+        if (offset == bufsize - 1) { // Sisakan 1 byte untuk '\0'
+            bufsize *= 2;
+            char *tmp = realloc(buf, bufsize);
+            if (tmp == NULL) {
+                free(buf);
+                return NULL;
+            }
+            buf = tmp;
+        }
+
+        buf[offset++] = (char)c;
+    }
+
+    // Tidak ada karakter terbaca karena langsung EOF
+    if (c == EOF && offset == 0) {
+        free(buf);
+        return NULL;
+    }
+
+    // Pangkas ke ukuran pas (offset + 1 untuk '\0')
+    if (offset < bufsize - 1) {
+        char *tmp = realloc(buf, offset + 1);
+        if (tmp != NULL) {
+            buf = tmp;
+        }
+    }
+
+    buf[offset] = '\0';
+    return buf;
+}
+
+int main(void)
+{
+    FILE *fp = fopen("foo.txt", "r");
+    if (fp == NULL) {
+        return 1;
+    }
+
+    char *baris;
+    while ((baris = baca_baris(fp)) != NULL) {
+        printf("%s\n", baris);
+        free(baris);
+    }
+
+    fclose(fp);
+    return 0;
+}
+```
+
+Perhatikan aturan desain antarmuka C yang sangat sehat di atas: fungsi `baca_baris()` mendokumentasikan secara jelas bahwa pemanggil bertanggung jawab memanggil `free()` setelah selesai memakai string tersebut.
+
+</TextbookLayer>
+
+## Perilaku Khusus `realloc(NULL, size)`
+<TextbookLayer sourceRef="ch12-s07" title="Inisialisasi Buffer Kosong dengan realloc(NULL, n)">
+
+Jika argumen pertama `realloc()` adalah `NULL`, fungsinya berperilaku persis seperti `malloc(size)`. Trik ini sering membuat loop alokasi dinamis lebih ringkas karena kamu tidak perlu memisahkan kasus iterasi pertama:
+
+```c
+char *p = NULL;
+size_t panjang = 0;
+
+while (!selesai) {
+    panjang += 10;
+    char *tmp = realloc(p, panjang); // Di iterasi pertama, realloc(NULL, 10) == malloc(10)
+    if (tmp == NULL) {
+        free(p);
+        break;
+    }
+    p = tmp;
+}
+
+free(p);
+```
+
+Waspadai satu hal lain: memanggil `realloc(p, 0)` bersifat non-portabel antar standar C (di C17 ke atas perilakunya berbeda/disarankan dihindari, dan di C23 menjadi *undefined behavior*). Jika ingin membebaskan blok, selalu panggil `free(p)` secara eksplisit.
+
+</TextbookLayer>
+
+## Alokasi dengan Alignment Khusus: `aligned_alloc()`
+<TextbookLayer sourceRef="ch12-s08" title="Mengatur Kelipatan Alamat Memori dengan aligned_alloc()">
+
+Pointer hasil `malloc()` dan `calloc()` sudah dijamin memenuhi *alignment* dasar bagi semua tipe data standar C (di x86-64 glibc biasanya kelipatan 16 byte). Namun untuk kebutuhan sistem khusus—seperti instruksi SIMD AVX (butuh kelipatan 32 atau 64 byte), halaman virtual (4096 byte), atau buffer DMA perangkat keras—C11 menyediakan `aligned_alloc(size_t alignment, size_t size)` di `<stdlib.h>`.
+
+Syarat standar C11 untuk `aligned_alloc()` <BehaviorBadge type="iso" />:
+
+1. `alignment` harus pangkat dua yang valid (1, 2, 4, 8, 16, 64, dst.).
+2. `size` harus kelipatan bulat dari `alignment` (aturan ini sempat dilonggarkan di C17, tetapi menjaganya tetap kelipatan `alignment` aman di semua implementasi).
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(void)
+{
+    // Alamat dijamin kelipatan 64, ukuran 256 (kelipatan 64)
+    char *p = aligned_alloc(64, 256);
+    if (p == NULL) {
+        return 1;
+    }
+
+    strcpy(p, "Data siap untuk cache line 64-byte");
+    printf("%s\n", p);
+
+    free(p); // Tetap dibebaskan dengan free() biasa
+    p = NULL;
+    return 0;
+}
+```
+
+Catatan penting: fungsi `realloc()` standar **tidak mempertahankan jaminan alignment khusus** dari `aligned_alloc()`. Kalau kamu benar-benar perlu memperbesar blok aligned, kamu harus mengalokasikan blok baru dengan `aligned_alloc()`, menyalin isinya memakai `memcpy()`, lalu membebaskan blok lama dengan `free()`:
+
+```c
+void *aligned_realloc(void *ptr, size_t old_size, size_t alignment, size_t new_size)
+{
+    void *new_ptr = aligned_alloc(alignment, new_size);
+    if (new_ptr == NULL) {
+        return NULL;
+    }
+
+    size_t copy_size = old_size < new_size ? old_size : new_size;
+    if (ptr != NULL) {
+        memcpy(new_ptr, ptr, copy_size);
+    }
+
+    free(ptr);
+    return new_ptr;
+}
+```
+
+</TextbookLayer>
+
+<CommonMistake title="Memory Leak, Use-After-Free, dan Double Free">
+
+Tiga bug heap paling klasik di C beserta dampaknya:
+
+- **Memory Leak**: Mengalokasikan blok di heap lalu kehilangan semua pointer ke alamat itu sebelum `free()` dipanggil. Pada program server atau daemon yang hidup lama, leak perlahan menghabiskan RAM hingga proses dihentikan paksa oleh kernel (*OOM Killer*).
+- **Use-After-Free (UAF)** <BehaviorBadge type="ub" />: Membaca atau menulis lewat pointer setelah bloknya dibebaskan oleh `free(p)`. Kalau blok memori tersebut kebetulan dipakai ulang allocator untuk objek sensitif lain, penyerang bisa membajak alur eksekusi lewat celah ini.
+- **Double Free** <BehaviorBadge type="ub" />: Memanggil `free(p)` dua kali untuk alokasi yang sama. Allocator glibc modern biasanya mendeteksi kerusakan struktur daftar blok bebas dan menghentikan program seketika dengan `SIGABRT`.
+
+</CommonMistake>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch12-valgrind"
+  title="Berburu Memory Leak dan Use-After-Free Menggunakan Valgrind di WSL Ubuntu"
+  goal="Menjalankan program dengan kebocoran memori sengaja di bawah Valgrind, membaca laporannya, lalu memperbaikinya sampai 'All heap blocks were freed -- no leaks are possible'."
+  filename="uji_heap.c"
+  steps={[
+    "Buat berkas uji_heap.c di ~/belajar-c menggunakan VS Code.",
+    "Kompilasi dengan flag -g agar Valgrind bisa menampilkan nomor baris kode yang bocor.",
+    "Jalankan valgrind --leak-check=full ./uji_heap untuk melihat laporan kebocoran 40 byte.",
+    "Tambahkan free(data); data = NULL; sebelum return 0, kompilasi ulang, lalu verifikasi lagi dengan Valgrind."
+  ]}
+  starterCode={`#include <stdio.h>\n#include <stdlib.h>\n\nint main(void)\n{\n    int *data = malloc(10 * sizeof *data);\n    if (data == NULL) {\n        return 1;\n    }\n    for (int i = 0; i < 10; i++) {\n        data[i] = i * 10;\n    }\n    printf("data[3] = %d\\n", data[3]);\n    // Sengaja lupa free(data) untuk pengujian Valgrind!\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -g uji_heap.c -o uji_heap"
+  runCommand="valgrind --leak-check=full ./uji_heap"
+  predictionPrompt="Berapa byte yang akan dilaporkan Valgrind sebagai 'definitely lost' pada kode awal di atas (dengan asumsi int 4 byte)?"
+  expectedOutput={`data[3] = 30\n==...== LEAK SUMMARY:\n==...==    definitely lost: 40 bytes in 1 blocks`}
+  explanation="10 * sizeof(int) = 40 byte dipesan di heap dan tidak pernah dibebaskan sebelum main() keluar. Valgrind melacak setiap panggilan malloc dan free untuk melaporkan tepat 40 bytes in 1 blocks yang bocor lengkap dengan nomor barisnya."
+  modificationChallenge="Tambahkan free(data); data = NULL; lalu jalankan ulang Valgrind sampai muncul pesan 'All heap blocks were freed -- no leaks are possible'. Coba juga kompilasi dengan -fsanitize=address,undefined untuk membandingkan laporan AddressSanitizer!"
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch12-q1-realloc"
+  question="Mengapa kita disarankan menampung hasil realloc(p, new_size) ke variabel sementara (tmp) sebelum memperbarui p?"
+  options={[
+    {
+      label: "Karena jika realloc() gagal dan mengembalikan NULL, blok memori lama di p TIDAK dibebaskan otomatis—langsung menimpa p dengan NULL akan menghilangkan alamat lama (memory leak).",
+      feedback: "Tepat! Dengan variabel sementara tmp, kalau tmp == NULL kamu masih memegang alamat blok lama di p untuk dibebaskan atau ditangani dengan aman."
+    },
+    {
+      label: "Karena realloc() selalu memindahkan blok memori ke alamat baru.",
+      feedback: "Kurang tepat. Jika masih ada ruang kosong tepat di sebelah blok lama, realloc() bisa memperluasnya di tempat tanpa memindahkan alamat."
+    },
+    {
+      label: "Karena tipe kembalian realloc() tidak cocok dengan tipe pointer p.",
+      feedback: "Salah. realloc() mengembalikan void * yang otomatis kompatibel dengan pointer data apa pun."
+    }
+  ]}
+  correctIndex={0}
+/>

@@ -1,0 +1,201 @@
+---
+bookId: "understanding-c"
+chapterId: "ch35"
+chapterNumber: 35
+slug: "35-incomplete-types"
+title: "Tipe Tak Lengkap (Incomplete Types)"
+originalTitle: "Incomplete Types"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_3000_inctype.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch17", "ch20"]
+learningObjectives:
+  - "Memahami definisi incomplete type (tipe yang ukuran memorinya belum diketahui compiler)."
+  - "Menggunakan forward declaration struct/union untuk struktur saling merujuk dan pola Opaque Pointer."
+  - "Mengenali pesan error compiler untuk incomplete type dan penyebab terseringnya (lupa #include)."
+  - "Mendeklarasikan extern array tak berukuran di file header lalu melengkapinya di satu file .c."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Bagaimana FILE *f di <stdio.h> atau sqlite3 *db bisa kamu pakai di kode tanpa pernah melihat field struct internalnya—dan kenapa struct foo *p; lolos kompilasi meski isi struct foo tidak pernah didefinisikan?"
+/>
+
+<TextbookLayer sourceRef="ch35-intro" title="Tipe yang Belum Diketahui Ukurannya">
+
+Sebuah tipe disebut **incomplete type** (*tipe tak lengkap*) apabila compiler pada titik tersebut **belum mengetahui ukuran byte-nya (`sizeof`)**. Aturan mainnya simpel namun sangat kuat:
+
+- Kamu **boleh** mendeklarasikan *pointer* yang menunjuk ke *incomplete type* (`struct foo *p;`, `void *q;`, `extern int a[];`).
+- Kamu **dilarang** membuat variabelnya langsung (`struct foo x;`), menghitung `sizeof`, mengakses field (`p->bar`), me-dereference (`*p`), atau melakukan aritmetika pointer terhadapnya sebelum definisi lengkapnya terlihat.
+
+</TextbookLayer>
+
+## Kasus Penggunaan 1: Struktur *Self-Referential* & Saling Merujuk
+<TextbookLayer sourceRef="ch35-s01" title="Linked List dan Mutual Recursion dengan Forward Declaration">
+
+Selama kita menulis field di dalam tubuh `struct node { ... };`, tipe `struct node` masih berstatus *incomplete* hingga kurung tutup `};`! Itulah sebabnya `struct node next;` ditolak (ukurannya tak terhingga), sedangkan `struct node *next;` **sah 100%** karena compiler cukup menyisakan ruang untuk satu alamat pointer (8 byte di x86-64).
+
+<SourceFootnote id="ch35-fn001" label="Mengapa Pointer ke Incomplete Struct Ukurannya Selalu Diketahui?">
+
+Pada platform modern, seluruh pointer ke `struct` atau `union` memiliki lebar dan representasi yang seragam (8 byte di 64-bit), tidak peduli seberapa besar isi struct tujuannya.
+
+</SourceFootnote>
+
+Hal yang sama menyelesaikan kasus dua struct yang saling menunjuk (*mutual recursion*) lewat *forward declaration*:
+
+```c
+struct b; // Forward declaration: beri tahu compiler bahwa struct b ada (incomplete)
+
+struct a {
+    struct b *ref_b;
+};
+
+struct b {
+    struct a *ref_a;
+};
+```
+
+</TextbookLayer>
+
+## Pesan Kesalahan Umum *Incomplete Type*
+<TextbookLayer sourceRef="ch35-s02" title="Cara Mendeteksi Penyebab Error Incomplete Type">
+
+Saat melihat pesan seperti `invalid application of 'sizeof' to incomplete type` atau `dereferencing pointer to incomplete type`, penyebabnya hampir selalu salah satu dari dua hal: kamu memang memakai pointer *opaque* yang sengaja disembunyikan, atau kamu **lupa meng-`#include` berkas header** tempat `struct` tersebut didefinisikan secara penuh!
+
+</TextbookLayer>
+
+## Jenis-Jenis *Incomplete Type* di C
+<TextbookLayer sourceRef="ch35-s03" title="Void, Forward Struct/Union, dan Array Tanpa Ukuran">
+
+Tipe yang tergolong *incomplete* di C antara lain:
+
+- `struct foo;` atau `union bar;` tanpa tubuh `{ ... }`.
+- `enum` di tengah daftarnya sebelum kurung tutup `}` (*forward declaration* `enum baz;` bukan fitur standar pra-C23).
+- `extern int a[];` (array tanpa ukuran).
+- **`void`**: satu-satunya *incomplete type* yang **mustahil dilengkapi selamanya**—ini menjelaskan mengapa `void *p;` sah, sementara `void v;` dan `*p` pada `void *` mustahil dikompilasi!
+
+</TextbookLayer>
+
+## Kasus Penggunaan 2: Array Global di Berkas Header
+<TextbookLayer sourceRef="ch35-s04" title="extern int arr[] di .h + Definisi Ukuran Penuh di Satu .c">
+
+Untuk berbagi satu array global di banyak berkas `.c` tanpa memicu error *multiple definition* saat linking, tulis deklarasi tak lengkap di header dan definisi lengkap berukurannya di tepat satu `.c`:
+
+```c
+// bar.h
+#ifndef BAR_H
+#define BAR_H
+extern int my_array[]; // Incomplete type
+#endif
+
+// bar.c
+int my_array[1024];    // Dilengkapi di tepat satu berkas .c
+```
+
+(Catatan: di berkas `.c` lain yang meng-include `bar.h`, `sizeof my_array` masih error karena ukurannya belum ada di `.h`—jika pemanggil butuh ukurannya, ekspor konstanta `extern const size_t my_array_len;`.)
+
+</TextbookLayer>
+
+## Melengkapi *Incomplete Types* di Scope yang Sama
+<TextbookLayer sourceRef="ch35-s05" title="Mengubah Incomplete Menjadi Complete Type">
+
+Dalam translation unit dan scope yang sama, *incomplete type* dapat dilengkapi kapan saja dengan menuliskan definisi penuhnya:
+
+```c
+struct foo;        // Incomplete: struct foo *p sah, struct foo x error
+struct foo { int x, y; }; // Lengkap! Mulai titik ini struct foo x; dan sizeof sah
+```
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Pola Opaque Pointer (Enkapsulasi Sejati di C Tanpa Kata Kunci private)"
+  assumptions="Pola desain library C profesional (glibc FILE, SQLite, OpenSSL)"
+>
+
+Bagaimana library C menyembunyikan isi internal `FILE` atau `sqlite3` agar pengguna tidak bisa menyentuh field dalamnya? Melalui **incomplete type** (sering disebut *Opaque Pointer* atau pola PIMPL di C)! Header publik cukup mendeklarasikan `typedef struct vault vault_t;` dan fungsi API-nya (`vault_open`, `vault_read`, `vault_close`). Pemanggil memegang pointer `vault_t *` tanpa bisa membaca `v->secret` atau `sizeof(*v)`, karena definisi asli `struct vault { ... };` dikunci rapat di berkas `.c` internal library!
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch35-opaque"
+  title="Membangun Enkapsulasi Opaque Pointer Memakai Incomplete Type di WSL"
+  goal="Memisahkan deklarasi incomplete struct dari definisinya untuk mempraktikkan pola opaque pointer."
+  filename="opaque_demo.c"
+  steps={[
+    "Kompilasi berkas berikut dan coba hilangkan komentar pada sizeof(*h) di dalam main() untuk melihat pesan error khas incomplete type dari GCC."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <stdlib.h>
+
+/* Bagian ini seolah-olah isi header publik "vault.h": */
+struct vault;  /* Incomplete type! Pengguna tak tahu isi field-nya */
+
+struct vault *vault_open(int secret_init);
+void vault_add(struct vault *v, int delta);
+int vault_read(const struct vault *v);
+void vault_close(struct vault *v);
+
+int main(void)
+{
+    struct vault *h = vault_open(100);
+    if (!h) return 1;
+
+    /* Coba buka komentar baris di bawah -> ditolak compiler karena masih incomplete! */
+    /* printf("sizeof = %zu\\n", sizeof(*h)); */
+
+    vault_add(h, 25);
+    printf("Nilai aman di dalam vault: %d\\n", vault_read(h));
+    vault_close(h);
+    return 0;
+}
+
+/* Bagian ini seolah-olah isi tersembunyi di "vault.c" (melengkapi tipe!): */
+struct vault {
+    int secret_value;
+};
+
+struct vault *vault_open(int secret_init)
+{
+    struct vault *v = malloc(sizeof *v);
+    if (v) v->secret_value = secret_init;
+    return v;
+}
+void vault_add(struct vault *v, int delta) { if (v) v->secret_value += delta; }
+int vault_read(const struct vault *v) { return v ? v->secret_value : -1; }
+void vault_close(struct vault *v) { free(v); }`}
+  compileCommand="gcc -Wall -Wextra -std=c17 opaque_demo.c -o opaque_demo"
+  runCommand="./opaque_demo"
+  predictionPrompt="Mengapa main() tetap berhasil menyimpan struct vault *h dan memanggil vault_add(h, 25) meskipun definisi struct vault { int secret_value; }; baru muncul di bawah main()?"
+  expectedOutput={`Nilai aman di dalam vault: 125`}
+  explanation="Di dalam main(), pointer struct vault *h hanya butuh ruang seukuran pointer (8 byte di x86-64) tanpa perlu tahu isi field struct-nya. Definisi lengkap baru diperlukan di fungsi implementasi di bawah yang mengakses sizeof *v dan v->secret_value."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch35-q1-incomplete"
+  question="Manakah operasi yang SAH dilakukan terhadap suatu incomplete type bernama struct token (sebelum definisi lengkap struct token { ... }; terlihat)?"
+  options={[
+    {
+      label: "Mendeklarasikan variabel pointer struct token *tok = NULL; dan mengirimkannya sebagai argumen fungsi.",
+      feedback: "Benar! Ukuran pointer diketahui tanpa perlu mengetahui isi struct token."
+    },
+    {
+      label: "Menghitung sizeof(struct token) untuk dialokasikan memakai malloc().",
+      feedback: "Salah. sizeof terhadap incomplete type merupakan compile error."
+    },
+    {
+      label: "Mendeklarasikan variabel stack struct token tok;.",
+      feedback: "Salah. Compiler tidak tahu berapa byte ruang stack yang harus disediakan untuk tok."
+    }
+  ]}
+  correctIndex={0}
+/>

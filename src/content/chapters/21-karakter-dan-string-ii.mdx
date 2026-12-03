@@ -1,0 +1,208 @@
+---
+bookId: "understanding-c"
+chapterId: "ch21"
+chapterNumber: 21
+slug: "21-karakter-dan-string-ii"
+title: "Karakter dan String II: Escape Sequence"
+originalTitle: "Characters and Strings II"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+sourceFile: "upstream/bgc/src/bgc_part_1700_strings2.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch07"]
+learningObjectives:
+  - "Memahami bagaimana escape sequence diterjemahkan compiler menjadi satu byte atau karakter kontrol."
+  - "Membedakan escape harian (\\n, \\', \\\", \\\\) dan escape kontrol terminal (\\r, \\b, \\t, \\a) beserta kebutuhan fflush(stdout)."
+  - "Mencegah jebakan trigraph klasik memakai \\? saat menuliskan urutan seperti ??!."
+  - "Menggunakan escape numerik oktal (\\nnn), heksadesimal (\\xhh), dan Unicode (\\uXXXX, \\UXXXXXXXX)."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Waktu kamu menulis string '\n\x41' sepanjang 6 karakter ketikan di source code C, ada berapa byte sebenarnya (di luar terminator NUL) yang disimpan compiler ke executable?"
+/>
+
+<TextbookLayer sourceRef="ch21-intro" title="Mengapa Escape Sequence Ada">
+
+Kita sudah terbiasa menulis karakter biasa seperti `'c'` atau `"Halo!"`. Masalah muncul saat kita butuh menyelipkan karakter yang tidak punya tombol tunggal, bentrok dengan pembatas kutip (`'` atau `"`), atau berupa karakter kontrol terminal seperti baris baru dan tab. Untuk itu C menyediakan *escape sequence*. (Pembahasan lanjutan soal locale dan karakter multibyte Unicode akan kita dalami khusus di [Bab 26](/learn/c/26-locale-internasionalisasi/) dan [Bab 27](/learn/c/27-unicode-dan-wide-character/).)
+
+</TextbookLayer>
+
+## Mengenal *Escape Sequences*
+<TextbookLayer sourceRef="ch21-s01" title="Garis Miring Terbalik (\) sebagai Penanda Khusus">
+
+Misalnya kamu ingin menyimpan tanda petik tunggal ke variabel `char`. Kamu jelas tidak bisa menulis `char c = ''';` karena petik kedua dianggap langsung menutup literal. Caranya adalah menaruh backslash `\` tepat di depan karakter tersebut: `char c = '\'';`. Di C, tanda `\` di dalam literal string atau karakter disebut karakter *escape* (berbeda arti dengan tombol `Esc` atau kode kontrol ASCII `0x1B`).
+
+</TextbookLayer>
+
+### Escape yang Paling Sering Dipakai
+<TextbookLayer sourceRef="ch21-s02" title="Empat Escape Harian">
+
+Sebagian besar kode C sehari-hari bergantung pada empat urutan berikut:
+
+| Kode | Arti | Contoh Pemakaian |
+|---|---|---|
+| `\n` | Baris baru (*newline*) | `printf("Baris 1\nBaris 2\n");` |
+| `\'` | Tanda petik tunggal literal | `char kutip = '\'';` |
+| `\"` | Tanda petik ganda literal di dalam string | `printf("Kata \"Halo\"\n");` |
+| `\\` | Backslash literal | `printf("Gunakan \\n untuk newline\n");` |
+
+<SourceFootnote id="ch21-fn001" label="Catatan Praktis Escape">
+
+Di luar empat kode ini, escape lain biasanya muncul saat membangun antarmuka terminal (TUI/CLI), mem-parsing protokol, atau menanamkan byte biner mentah.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Escape Kontrol Terminal yang Lebih Jarang
+<TextbookLayer sourceRef="ch21-s03" title="Karakter Kontrol ASCII Klasik">
+
+| Kode | Nama | Efek di Terminal / Perangkat |
+|---|---|---|
+| `\a` | *Alert / Bell* | Membunyikan bel terminal atau mengedipkan jendela. |
+| `\b` | *Backspace* | Memundurkan kursor 1 kolom ke kiri (tidak langsung menghapus huruf). |
+| `\f` | *Formfeed* | Pindah halaman pada printer lawas; di banyak terminal modern berperilaku seperti `\v`. |
+| `\r` | *Carriage return* | Mengembalikan kursor ke kolom paling kiri di **baris yang sama**. |
+| `\t` | *Horizontal tab* | Melompat ke titik tab horizontal berikutnya (umumnya kelipatan 8 kolom). |
+| `\v` | *Vertical tab* | Melompat ke titik tab vertikal berikutnya. |
+| `\?` | Tanda tanya literal | Mencegah pembentukan *trigraph* pada urutan `??...`. |
+
+</TextbookLayer>
+
+#### Studi Kasus: Progress Bar / Countdown Satu Baris dengan `\r` dan `fflush()`
+<TextbookLayer sourceRef="ch21-s04" title="Memperbarui Baris yang Sama Tanpa Scroll">
+
+Kombinasi `\r` dan `\b` sangat praktis untuk membuat indikator progres CLI yang menimpa baris yang sama:
+
+```c
+#include <stdio.h>
+#include <threads.h>
+
+int main(void)
+{
+    for (int i = 10; i >= 0; i--) {
+        printf("\rT minus %d detik... \b", i);
+        fflush(stdout); // Paksa kirim buffer sekarang juga ke terminal!
+
+        thrd_sleep(&(struct timespec){.tv_sec = 1}, NULL);
+    }
+
+    printf("\rMeluncur!              \n");
+    return 0;
+}
+```
+
+Perhatikan tiga detail penting pada contoh itu:
+
+1. `\r` mengembalikan kursor ke awal baris tanpa turun ke baris baru.
+2. Spasi ekstra sesudah `...` ditambah `\b` memastikan ketika `10` menyusut menjadi `9` (satu digit lebih pendek), karakter sisa di kanan ikut tertimpa spasi lalu kursor mundur satu langkah dengan rapi (sama halnya dengan spasi di belakang `"Meluncur!"`).
+3. **`fflush(stdout);` wajib dipanggil**: secara default terminal Linux memakai *line buffering*, artinya byte yang dikirim lewat `printf` ditahan di memori hingga bertemu `\n`. Tanpa `fflush(stdout)`, terminal tampak membisu 11 detik sebelum mencetak seluruh baris sekaligus!
+
+</TextbookLayer>
+
+#### Escape Tanda Tanya (`\?`) dan Sejarah *Trigraphs*
+<TextbookLayer sourceRef="ch21-s05" title="Menghindari Substitusi ??! di Standar Pra-C23">
+
+Mengapa ada `\?`? Di era keyboard terminal tua yang tidak memiliki tombol `|`, `[`, `]`, `{`, `}`, standar C pra-C23 memiliki fitur *trigraphs*: sembilan urutan tiga karakter diawali `??` otomatis ditukar preprocessor lebih dulu—misalnya `??!` berubah menjadi `|`! Jadi kalau kamu menulis `printf("Benarkah??!\n");` dengan flag `-trigraphs`, hasilnya tercetak `Benarkah|`!
+
+Menyelipkan backslash menjadi `Benarkah?\?!\n` memecah pola `??!` sehingga tetap tercetak normal. Kabar baiknya: <BehaviorBadge type="iso" /> **standar C23 resmi menghapus trigraphs** untuk selamanya.
+
+</TextbookLayer>
+
+### Escape Numerik: Oktal, Hex, dan Unicode
+<TextbookLayer sourceRef="ch21-s06" title="Menyisipkan Nilai Byte atau Code Point Secara Eksplisit">
+
+Kamu juga bisa menyisipkan byte atau karakter Unicode langsung lewat kode angkanya:
+
+| Sintaks | Basis & Batas Digit | Contoh & Nilai |
+|---|---|---|
+| `\nnn` | Oktal (1–3 digit, tanpa awalan `0` oktal terpisah) | `"A\102C"` -> `102` oktal = `66` = `'B'` (`"ABC"`) |
+| `\xhh...` | Heksadesimal (berapa pun digit hex berurutan!) | `"\xE2\x80\xA2"` -> 3 byte UTF-8 simbol bullet `•` |
+| `\uXXXX` | Unicode *Universal Character Name* (wajib 4 digit hex) | `"\u2022"` -> U+2022 (`•`) |
+| `\UXXXXXXXX` | Unicode *Universal Character Name* (wajib 8 digit hex) | `"\U00002022"` -> U+2022 (`•`) |
+
+<CommonMistake title="Bahaya \x Memakan Karakter Hex Berikutnya">
+
+Berbeda dari `\102` (maksimal 3 digit oktal) atau `\u2022` (tepat 4 digit hex), `\x` membaca **seluruh digit heksadesimal (`0-9`, `a-f`, `A-F`) di belakangnya** tanpa batas 2 digit! Menulis `"\x41B"` untuk mengharapkan `"AB"` salah fatal karena `'B'` adalah digit hex valid—compiler membaca `0x41B` sekaligus dan memicu overflow/error! Jika butuh memutusnya, pisahkan string literal: `"\x41" "B"`.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Compiler Mengubah Escape Sequence Menjadi Byte Mentah"
+  assumptions="Tahap Translasi C (Translation Phase 5), UTF-8 source & execution character set"
+>
+
+Escape sequence **tidak** diproses saat program berjalan oleh `printf()`; ia diselesaikan jauh lebih awal oleh compiler saat mem-parsing literal string! Misalnya `"\u2022"` oleh compiler langsung disandikan menjadi array 4 byte: `0xE2, 0x80, 0xA2, 0x00` sebelum kode mesin x86-64 dihasilkan.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch21-escapes"
+  title="Memeriksa Panjang Byte Asli Escape Sequence dan Unicode di Memori"
+  goal="Membuktikan bahwa escape sequence seperti \\n, \\102, dan \\u2022 diubah menjadi byte mentah di memori pada saat kompilasi."
+  filename="cek_escape.c"
+  steps={[
+    "Buat berkas cek_escape.c di WSL.",
+    "Kompilasi dan jalankan untuk mencetak jumlah byte asli dari literal berisi \\n, oktal \\102, dan Unicode \\u2022."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <string.h>
+
+int main(void)
+{
+    const char *s1 = "A\\102C\\n";
+    const char *s2 = "\\u2022";
+
+    printf("s1 strlen = %zu byte: ", strlen(s1));
+    for (size_t i = 0; i < strlen(s1); i++) {
+        printf("0x%02X ", (unsigned char)s1[i]);
+    }
+    printf("\\n");
+
+    printf("s2 (%s) strlen = %zu byte (UTF-8): ", s2, strlen(s2));
+    for (size_t i = 0; i < strlen(s2); i++) {
+        printf("0x%02X ", (unsigned char)s2[i]);
+    }
+    printf("\\n");
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 cek_escape.c -o cek_escape"
+  runCommand="./cek_escape"
+  predictionPrompt="Berapakah strlen(s1) dan strlen(s2) dalam satuan byte?"
+  expectedOutput={`s1 strlen = 4 byte: 0x41 0x42 0x43 0x0A
+s2 (•) strlen = 3 byte (UTF-8): 0xE2 0x80 0xA2`}
+  explanation="\\102 dikompilasi menjadi satu byte 0x42 ('B') dan \\n menjadi satu byte 0x0A, sehingga s1 hanya berisi 4 byte. Sementara code point U+2022 menghasilkan 3 byte UTF-8 (E2 80 A2)."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch21-q1-hex"
+  question={'Mengapa menulis "\\x41B" bermasalah dalam C jika ingin menghasilkan huruf "A" diikuti "B"?'}
+  options={[
+    {
+      label: "Karena \\x membaca seluruh digit hex yang berturut-turut, sehingga 41B terbaca sebagai satu angka hex besar (overflow byte).",
+      feedback: "Benar! Berbeda dari \\123 (maks 3 digit) atau \\u2022 (tepat 4 digit), \\x mengonsumsi semua digit hex berikutnya sampai bertemu karakter non-hex. Huruf 'B' adalah digit hex valid."
+    },
+    {
+      label: "Karena \\x tidak bisa dipakai sebelum huruf kapital B.",
+      feedback: "Salah. Masalahnya spesifik karena 'B' termasuk digit heksadesimal (0-9, A-F)."
+    },
+    {
+      label: 'Karena \\x hanya bekerja pada string wide char L"...".',
+      feedback: "Salah. \\x bekerja di string char biasa, asal digit hex-nya dipisah dari huruf hex berikutnya seperti \"\\x41\" \"B\"."
+    }
+  ]}
+  correctIndex={0}
+/>

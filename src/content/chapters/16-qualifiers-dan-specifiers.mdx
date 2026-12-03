@@ -1,0 +1,300 @@
+---
+bookId: "understanding-c"
+chapterId: "ch16"
+chapterNumber: 16
+slug: "16-qualifiers-dan-specifiers"
+title: "Tipe Data IV: Qualifier dan Specifier"
+originalTitle: "Types IV: Qualifiers and Specifiers"
+sourceFile: "upstream/bgc/src/bgc_part_1200_types_4.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+prerequisites: ["ch13", "ch15"]
+learningObjectives:
+  - "Menggunakan const dengan tepat pada variabel maupun berbagai level pointer (const int *p vs int *const p)."
+  - "Memahami peran restrict, volatile, dan _Atomic dalam optimasi compiler dan pemrograman sistem."
+  - "Membedakan arti static di block scope (nilai menetap antar panggilan) vs file scope (visibilitas internal per file)."
+  - "Memakai extern untuk berbagi simbol lintas berkas sumber serta memahami register dan _Thread_local."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<TextbookLayer sourceRef="ch16-s00" title="Pengantar Qualifier dan Storage-Class Specifier">
+
+Selain menentukan bentuk dasar data (`int`, `char`, pointer), kita bisa menempelkan kata kunci tambahan untuk mengendalikan **apakah nilainya boleh diubah**, **seberapa bebas compiler mengoptimalkannya**, serta **di mana dan berapa lama variabel itu hidup di memori**. Kata kunci ini terbagi menjadi *type qualifiers* dan *storage-class specifiers*.
+
+</TextbookLayer>
+
+## Type Qualifiers
+<TextbookLayer sourceRef="ch16-s01" title="Apa Itu Type Qualifiers?">
+
+*Type qualifier* memperketat kontrak akses suatu objek atau memberi informasi tambahan kepada optimizer compiler tentang cara memori tersebut dibaca dan ditulis.
+
+</TextbookLayer>
+
+### `const` (Hanya-Baca / Read-Only)
+<TextbookLayer sourceRef="ch16-s02" title="Mengunci Variabel dengan const">
+
+Qualifier paling penting di keseharianmu adalah `const`. Ia menandai bahwa nilai tersebut tidak boleh dimodifikasi lewat pengenal (*identifier*) itu—compiler langsung menolak jika ada usaha mengubahnya:
+
+```c
+const int batas = 2;
+// batas = 4; // ERROR KOMPILASI: assignment of read-only variable
+```
+
+Di daftar parameter fungsi, `const` memberi jaminan kepada pemanggil bahwa fungsi tidak akan mengutak-atik data yang diterima:
+
+```c
+void cetak_offset(const int x)
+{
+    printf("%d\n", x + 30); // Sah: hanya membaca x
+}
+```
+
+</TextbookLayer>
+
+#### `const` pada Pointer: Membaca Deklarasi dari Kanan ke Kiri
+<TextbookLayer sourceRef="ch16-s03" title="Membedakan const int *p dan int *const p">
+
+Ketika bertemu pointer, posisi kata kunci `const` relatif terhadap tanda bintang `*` mengubah maknanya secara drastis. Trik membaca yang selalu ampuh adalah **membaca dari kanan ke kiri** (mulai dari nama variabel):
+
+1. **Data di target tidak boleh diubah, pointer-nya boleh digeser** (`const` di sebelah kiri `*`):
+   Dua gaya penulisan ini identik persis: `const int *p` dan `int const *p` ("`p` adalah pointer ke `int` yang `const`").
+
+```c
+int x[] = {10, 20};
+const int *p = x;
+
+p++;     // Sah: p sekarang menunjuk ke x[1]
+// *p = 30; // ERROR: nilai yang ditunjuk p bersifat hanya-baca
+```
+
+2. **Pointer-nya terkunci ke satu alamat, data yang ditunjuk boleh diubah** (`const` di sebelah kanan `*`):
+   `int *const p` ("`p` adalah pointer yang `const` menuju `int`").
+
+```c
+int x = 10;
+int *const p = &x; // Wajib langsung diinisialisasi
+
+*p = 20; // Sah: x berubah jadi 20
+// p++;  // ERROR: alamat yang disimpan p tidak bisa diubah
+```
+
+3. **Keduanya terkunci** (`const int *const p`): tidak bisa mengganti isi `*p` maupun menggeser `p`.
+
+Pada pointer bertingkat (`char **p`), setiap tanda bintang punya aturan `const` sendiri:
+
+```c
+char **p;             // p++ sah, (*p)++ sah, **p = 'a' sah
+char **const p;       // p++ ERROR, (*p)++ sah
+char *const *p;       // p++ sah, (*p)++ ERROR
+char *const *const p; // p++ ERROR, (*p)++ ERROR
+```
+
+</TextbookLayer>
+
+#### `const` Correctness
+<TextbookLayer sourceRef="ch16-s04" title="Jangan Membuang Sifat const Diam-diam">
+
+Jika sebuah variabel didefinisikan sebagai `const`, menyalin alamatnya ke pointer non-`const` akan memicu peringatan compiler:
+
+```c
+const int x = 20;
+int *p = &x; // Peringatan: initialization discards 'const' qualifier
+
+*p = 40;     // UNDEFINED BEHAVIOR!
+```
+
+<BehaviorBadge type="ub" /> Mengubah objek yang didefinisikan sebagai `const` melalui pointer non-`const` adalah **undefined behavior** di C! Pada program nyata, variabel `const` global sering ditempatkan linker ke bagian memori `.rodata` (*read-only data*) yang diproteksi MMU—menulis ke sana memicu crash `Segmentation fault` seketika.
+
+</TextbookLayer>
+
+### `restrict` (Jaminan Bebas Aliasing)
+<TextbookLayer sourceRef="ch16-s05" title="Optimasi Compiler dengan restrict">
+
+Qualifier `restrict` (diperkenalkan di C99) memberi tahu compiler suatu janji khusus: **selama blok scope pointer ini aktif, setiap objek memori yang dimodifikasi hanya akan diakses melalui pointer ini (atau turunannya), tidak lewat pointer alias lain.**
+
+Mengapa optimizer peduli? Di dalam loop, compiler normalnya ragu menyimpan nilai `*a` di register CPU karena takut penulisan ke pointer lain `*b` diam-diam mengubah alamat yang sama (aliasing). Dengan `restrict`, compiler bebas menyimpan nilai di register dan menghasilkan kode vektorisasi/SIMD yang jauh lebih cepat.
+
+```c
+void salin_array(int *restrict dst, const int *restrict src, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        dst[i] = src[i];
+    }
+}
+```
+
+Kalau kamu berbohong kepada compiler—misalnya mengirim pointer ke area memori yang saling bertumpuk (`salin_array(a, a, 10)` atau `memcpy()` pada buffer tumpang tindih)—hasilnya <BehaviorBadge type="ub" /> **undefined behavior**! (Itulah perbedaan klasik `memcpy(void *restrict dst, const void *restrict src, ...)` vs `memmove(...)` yang tidak memakai `restrict` sehingga aman untuk buffer bertumpuk.) Untuk kode harian, kamu tidak pernah wajib memakai `restrict` jika ragu.
+
+Pada parameter fungsi bertanda array, `restrict` juga bisa ditulis di dalam kurung siku: `void foo(int p[restrict 10])`.
+
+</TextbookLayer>
+
+### `volatile` (Mencegah Optimasi Cache Register)
+<TextbookLayer sourceRef="ch16-s06" title="Wajib Baca Ulang dari Memori dengan volatile">
+
+Jika `restrict` meminta compiler lebih agresif mengoptimalkan akses memori, `volatile` justru melakukan kebalikannya: **melarang compiler menganggap nilai memori konstan di antara dua pembacaan.**
+
+Kapan memori bisa berubah di luar alur kode C normal?
+
+- **Register hardware / MMIO** (*Memory-Mapped I/O*): misalnya membaca status tombol atau timer perangkat keras di pemrograman embedded/driver kernel.
+- **Signal handler** atau memori bersama yang diubah proses/perangkat keras lain.
+
+```c
+volatile uint32_t *status_reg = (volatile uint32_t *)0x40001000; // Alamat ilustratif MMIO
+while ((*status_reg & 1) == 0) {
+    // Tunggu sampai hardware menyalakan bit ke-0
+}
+```
+
+Tanpa `volatile`, optimizer C melihat isi loop kosong tidak pernah mengubah `*status_reg`, lalu "cerdas" memangkas programmu menjadi infinite loop `while (1)` yang hanya membaca register hardware satu kali!
+
+</TextbookLayer>
+
+### `_Atomic`
+<TextbookLayer sourceRef="ch16-s07" title="Operasi Atomik Lintas Thread">
+
+Qualifier `_Atomic` (atau header `<stdatomic.h>`) diperkenalkan di C11 untuk melakukan pembacaan, penulisan, dan *read-modify-write* yang aman secara atomik di lingkungan multi-thread tanpa harus selalu memakai *mutex lock*. Pembahasan penuhnya ada di [Bab 40: Atomics](/learn/c/40-atomics/).
+
+</TextbookLayer>
+
+## Storage-Class Specifiers
+<TextbookLayer sourceRef="ch16-s08" title="Mengatur Masa Hidup dan Keterlihatan Simbol">
+
+*Storage-class specifier* mengatur **durasi penyimpanan** (*storage duration*: seberapa lama lokasi memori bertahan) dan **linkage** (apakah pengenal bisa dilihat berkas `.c` lain saat proses linking).
+
+</TextbookLayer>
+
+### `auto` (Durasi Penyimpanan Otomatis)
+<TextbookLayer sourceRef="ch16-s09" title="Default Variabel Lokal Block Scope">
+
+Kata kunci `auto` menandakan *automatic storage duration*—hidup selama eksekusi berada di dalam blok `{ ... }` dan otomatis lenyap saat blok selesai. Karena seluruh variabel lokal di dalam fungsi sudah otomatis memakai perilaku ini secara default, `auto int a;` hampir tidak pernah ditulis di C modern. Ingat: variabel `auto` yang belum diinisialisasi berisi nilai tak tentu (*indeterminate*)—selalu beri nilai awal.
+
+*(Catatan perkembangan standar: mulai C23, `auto` berubah peran juga mendukung inferensi tipe saat deklarasi seperti `auto x = 42;`.)*
+
+</TextbookLayer>
+
+### `static`
+<TextbookLayer sourceRef="ch16-s10" title="Dua Wajah Kata Kunci static">
+
+Salah satu hal yang kerap membingungkan pemula C adalah `static` memiliki **dua makna berbeda total**, bergantung pada letak deklarasinya: di *block scope* (mengatur umur memori) vs di *file scope* (mengatur visibilitas antar berkas).
+
+</TextbookLayer>
+
+#### `static` di Block Scope (Menetap Antar Panggilan)
+<TextbookLayer sourceRef="ch16-s11" title="Menjaga Nilai Lokal Tetap Hidup di Memory Data/BSS">
+
+Menaruh `static` pada variabel lokal di dalam fungsi mengubah durasi penyimpanannya menjadi statis: **hanya ada satu instans variabel tersebut di memori sepanjang umur program**. Nilainya tetap bertahan dari satu pemanggilan fungsi ke pemanggilan berikutnya, dan jika tidak diberi nilai awal, C menjamin nilainya otomatis diinisialisasi ke `0`.
+
+```c
+#include <stdio.h>
+
+void hitung_panggilan(void)
+{
+    static int jumlah = 1; // Hanya diinisialisasi 1x sebelum program mulai
+    printf("Dipanggil ke-%d kali\n", jumlah);
+    jumlah++;
+}
+
+int main(void)
+{
+    hitung_panggilan(); // 1
+    hitung_panggilan(); // 2
+    hitung_panggilan(); // 3
+    return 0;
+}
+```
+
+<UnderTheHood title="Di Segmen ELF Mana Variabel static Disimpan?">
+
+Berbeda dengan variabel lokal biasa yang dialokasikan sementara di **stack frame**, variabel `static` diletakkan oleh compiler dan linker ke segmen global proses: segmen **`.data`** jika punya nilai awal bukan nol (seperti `static int jumlah = 1;`), atau segmen **`.bss`** jika tidak diinisialisasi / bernilai `0` (yang otomatis dinolkan kernel OS saat binary ELF dimuat ke RAM). Konsekuensi penting: pada program *multithreaded*, dua thread yang memanggil `hitung_panggilan()` bersamaan mengakses lokasi `.data` yang sama—rawan *race condition* bila tidak dilindungi!
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+#### `static` di File Scope (Internal Linkage / Privat per Berkas)
+<TextbookLayer sourceRef="ch16-s12" title="Menyembunyikan Fungsi dan Variabel dari Berkas Lain">
+
+Di *file scope* (di luar fungsi mana pun), variabel global sudah otomatis hidup sepanjang program. Jadi di sini `static` tidak mengubah masa hidupnya, melainkan mengunci **linkage-nya menjadi internal**: variabel maupun fungsi `static` hanya terlihat di dalam satu berkas `.c` tempat ia ditulis dan tersembunyi rapat dari berkas `.c` lain saat proses linking. Ini cara terbaik menjaga *namespace* bersih pada proyek multi-file.
+
+</TextbookLayer>
+
+### `extern` (Merujuk Simbol di Berkas Sumber Lain)
+<TextbookLayer sourceRef="ch16-s13" title="Berbagi Variabel dan Fungsi Lintas Translation Unit">
+
+Jika suatu variabel global didefinisikan tanpa `static` di `konfig.c`:
+
+```c
+// Berkas konfig.c
+int mode_debug = 1;
+```
+
+maka berkas `main.c` dapat mendeklarasikan ulang keberadaannya tanpa mengalokasikan ruang memori kedua memakai kata kunci `extern`:
+
+```c
+// Berkas main.c
+#include <stdio.h>
+
+extern int mode_debug; // Deklarasi saja: definisi aslinya ada di berkas lain (konfig.c)
+
+int main(void)
+{
+    printf("mode = %d\n", mode_debug); // 1
+    mode_debug = 0; // Memodifikasi variabel asli di konfig.c
+    return 0;
+}
+```
+
+Untuk fungsi, `extern` adalah perilaku default—jadi deklarasi prototipe `int tambah(int, int);` di file `.h` secara otomatis sudah bermakna `extern` (kecuali bila didefinisikan `static` di `.c`).
+
+</TextbookLayer>
+
+### `register`
+<TextbookLayer sourceRef="ch16-s14" title="Petunjuk Penyimpanan Register CPU">
+
+Kata kunci `register` dahulu digunakan untuk membisiki compiler agar variabel lokal sering-pakai ditaruh langsung di dalam register CPU, bukan RAM stack. Compiler C modern sudah jauh lebih cerdas mengalokasikan register secara otomatis tanpa kata kunci ini.
+
+Namun ada satu efek sintaks nyata dari `register` <BehaviorBadge type="iso" />: **kamu dilarang mengambil alamat memori variabel `register` (`&a` gagal kompilasi)** karena register CPU tidak memiliki alamat RAM. Aturan yang sama berlaku untuk array bertanda `register`: memperlakukannya sebagai pointer (seperti `p = a` atau `a[2]`) termasuk <BehaviorBadge type="ub" /> *undefined behavior*!
+
+<SourceFootnote id="ch16-fn001" label="Kegunaan Sekunder register const">
+
+Beberapa penulis sistem (seperti Jens Gustedt) mencatat bahwa `register const` kadang dipakai secara sengaja agar pembaca kode tahu alamat variabel tersebut mustahil diambil lewat `&`, sehingga nilainya pasti tidak pernah diubah lewat pointer alias lain.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### `_Thread_local` (`thread_local`)
+<TextbookLayer sourceRef="ch16-s15" title="Salinan Variabel Terpisah per Thread">
+
+Di program multi-thread, menandai variabel global atau `static` dengan `_Thread_local` (atau `thread_local` bila meng-include `<threads.h>` di C11/C17, dan langsung menjadi keyword bawaan `thread_local` di C23) membuat setiap thread memiliki **salinan privat variabel tersebut** di Thread-Local Storage (TLS) masing-masing. Jika dipakai di dalam block scope, ia wajib dipasangkan dengan `static` atau `extern`. Detail lengkapnya dibahas di [Bab 39: Multithreading](/learn/c/39-multithreading/).
+
+</TextbookLayer>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch16-q1-const-ptr"
+  question="Deklarasi mana yang berarti 'pointer-nya sendiri tidak boleh diubah menunjuk ke tempat lain, tetapi nilai int yang ditunjuknya BOLEH diubah'?"
+  options={[
+    {
+      label: "int *const p = &x;",
+      feedback: "Benar! Baca dari kanan ke kiri: p adalah const pointer ke int. Jadi *p = 20 sah, sedangkan p++ gagal kompilasi."
+    },
+    {
+      label: "const int *p = &x;",
+      feedback: "Salah. Itu berarti pointer ke const int: nilai *p tidak boleh diubah lewat p, sedangkan p sendiri boleh digeser."
+    },
+    {
+      label: "const int *const p = &x;",
+      feedback: "Salah. Bentuk itu mengunci keduanya: baik p maupun *p sama-sama tidak boleh diubah."
+    }
+  ]}
+  correctIndex={0}
+/>

@@ -1,0 +1,218 @@
+---
+bookId: "understanding-c"
+chapterId: "ch00"
+chapterNumber: 0
+slug: "00-dasar-komputer"
+title: "Bab 0: Dasar-Dasar Komputer & Memori"
+originalTitle: "Computer Fundamentals (Original Companion)"
+sourceFile: null
+coverageStatus: "Complete"
+part: "Fondasi Komputer"
+prerequisites: []
+learningObjectives:
+  - "Menjelaskan bagaimana bit dan byte merepresentasikan angka bulat positif, angka negatif (two's complement), dan karakter ASCII."
+  - "Mengonversi nilai 1 byte antara biner, desimal, dan heksadesimal secara intuitif."
+  - "Membedakan peran CPU, register, ALU, cache, RAM, dan storage."
+  - "Memahami apa itu alamat memori (memory address) serta urutan byte little-endian vs big-endian."
+  - "Membedakan antara file program di disk dan process yang berjalan di virtual memory."
+  - "Menyiapkan terminal WSL Ubuntu, VS Code, dan compiler GCC untuk praktikum bahasa C."
+---
+
+import CompanionLayer from "@/components/learning/CompanionLayer.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+import { BitByteExplorer } from "@/components/visualizers/BitByteExplorer";
+import { TwosComplementVisualizer } from "@/components/visualizers/TwosComplementVisualizer";
+import { EndiannessVisualizer } from "@/components/visualizers/EndiannessVisualizer";
+import { FetchDecodeExecuteSim } from "@/components/visualizers/FetchDecodeExecuteSim";
+import { CompilationPipelineDiagram } from "@/components/visualizers/CompilationPipelineDiagram";
+import { VirtualMemoryMMUSim } from "@/components/visualizers/VirtualMemoryMMUSim";
+import MemoryHierarchySVG from "@/components/illustrations/MemoryHierarchySVG.astro";
+import ProcessMemoryMapSVG from "@/components/illustrations/ProcessMemoryMapSVG.astro";
+
+<OpeningQuestion question="Kalau kamu menyimpan huruf 'A' dan angka 65 di dalam komputer, apakah bentuk fisiknya di dalam chip RAM berbeda?">
+
+  Tebak dulu sebentar. Banyak pemula membayangkan komputer punya laci khusus untuk "huruf", laci khusus untuk "angka", dan laci khusus untuk "warna". Di akhir bagian pertama bab ini, kamu bakal melihat kenyataannya: di level paling dasar, komputer cuma menyimpan pola sakelar listrik yang persis sama. Bedanya muncul dari **cara program menafsirkan pola itu**.
+
+</OpeningQuestion>
+
+<CompanionLayer title="Mengapa Memulai dari Mesin Sebelum Menulis C?" kind="intuition" collapsible={false}>
+  <p>
+    Bahasa pemrograman modern seperti Python atau JavaScript sengaja menyembunyikan cara kerja memori dan CPU supaya kamu bisa cepat bikin aplikasi. Bahasa C justru ambil jalan sebaliknya: C kasih kamu kendali langsung atas byte di memori, alamat memori (<em>memory address</em>), dan tata letak data.
+  </p>
+  <p>
+    Masalahnya, kalau kamu langsung terjun ke sintaks C tanpa paham apa itu byte, register, alamat memori, dan proses sistem operasi, konsep seperti <code>pointer</code> bakal terasa kayak sihir yang bikin pusing. Bab 0 ini membangun fondasi mental itu dari nol, langkah demi langkah.
+  </p>
+</CompanionLayer>
+
+## 1. Bit, Byte, Biner, Desimal, dan Heksadesimal
+
+Di dalam hardware komputer, semua informasi direpresentasikan secara fisik oleh jutaan sampai miliaran sakelar elektronik mikroskopis (transistor). Sakelar ini cuma kenal dua kondisi tegangan: **rendah (`0`)** atau **tinggi (`1`)**.
+
+- **Bit** (*binary digit*) adalah satuan informasi paling kecil: nilainya cuma bisa `0` atau `1`.
+- **Byte** adalah kelompok yang di komputer modern berisi **8 bit**. Kenapa 8 bit? Dengan 8 bit, ada $2^8 = 256$ kombinasi pola yang berbeda (dari `00000000` sampai `11111111`). Di arsitektur modern, byte adalah satuan memori terkecil yang punya alamat sendiri.
+
+Kita terbiasa pakai sistem **desimal** (basis 10, digit `0`–`9`), sedangkan hardware kerja pakai **biner** (basis 2, digit `0`–`1`). Nah, supaya mata kita tidak juling membaca deretan panjang `0` dan `1`, para engineer hampir selalu memakai **heksadesimal** (basis 16).
+
+Kenapa heksadesimal (`0x...`) praktis banget? Karena $16 = 2^4$. Artinya, **tepat 4 bit (1 nibble) selalu setara dengan tepat 1 digit heksadesimal**:
+- `0`–`9` bernilai `0`–`9`
+- `A` = `10`, `B` = `11`, `C` = `12`, `D` = `13`, `E` = `14`, `F` = `15`
+
+Simpelnya gini: **1 byte (8 bit) selalu bisa ditulis ringkas jadi tepat 2 digit heksadesimal**. Contohnya `01000001` dalam biner: pecah jadi `0100` (`4`) dan `0001` (`1`), hasilnya `0x41`.
+
+<BitByteExplorer client:idle />
+
+### Karakter dan Standar ASCII
+
+Balik ke pertanyaan pembuka tadi: bagaimana caranya komputer menyimpan huruf `'A'`? Jawabannya adalah **kesepakatan penyandian (*encoding*)**.
+
+Di standar **ASCII** (*American Standard Code for Information Interchange*), tiap karakter dipetakan ke angka bulat 7-bit (`0`–`127`) yang muat dalam 1 byte:
+- Angka `65` (`0x41`) disepakati sebagai karakter `'A'`.
+- Angka `97` (`0x61`) adalah `'a'`.
+- Angka `48` (`0x30`) adalah karakter digit `'0'` (ingat, ini beda dari nilai angka nol `0`!).
+- Angka `10` (`0x0A`) adalah karakter kontrol *Line Feed* (`\n` / baris baru).
+- Angka `0` (`0x00`) adalah karakter `NUL` (`\0`), yang nanti di C dipakai sebagai penanda akhir sebuah string.
+
+Jadi, isi 1 byte `01000001` di RAM bisa berarti bilangan bulat `65` atau huruf `'A'`. Semuanya tergantung kode C kamu mau mencetaknya sebagai integer (`%d`) atau karakter (`%c`).
+
+## 2. Representasi Bilangan Negatif (Two's Complement)
+
+Kalau 1 byte isinya cuma bit `0` dan `1`, bagaimana komputer menyimpan angka negatif seperti `-5`?
+
+Cara paling polos adalah memakai bit paling kiri sebagai tanda (`0` positif, `1` negatif). Tapi cara itu bikin masalah: muncul dua nilai nol (`+0` dan `-0`), plus rangkaian penjumlahan di CPU jadi ribet. Karena itulah prosesor modern memakai metode **Two's Complement**.
+
+Di representasi *two's complement* untuk $N$ bit (misalnya 8 bit):
+- Rentang nilainya **$-128$ sampai $+127$** (tidak simetris; angka negatifnya lebih banyak satu karena `0` ikut sisi non-negatif).
+- Bit paling kiri (*Most Significant Bit* / MSB) punya bobot negatif ($-128$ di 8 bit). Jadi, semua pola yang diawali bit `1` otomatis adalah bilangan negatif.
+- Trik cepat mengubah bilangan positif $x$ menjadi $-x$: **balik semua bitnya (`0` jadi `1`, `1` jadi `0`), lalu tambah `1`**.
+
+Keajaiban *two's complement*: sirkuit penjumlahan biner yang sama persis bisa langsung menjumlahkan `5 + (-5)` dan otomatis menghasilkan `0` (tinggal abaikan bit carry yang keluar)!
+
+<TwosComplementVisualizer client:visible />
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch00-q1-twos-comp"
+  question="Pola 8-bit 11111111 (0xFF) dibaca oleh komputer. Berapa nilainya kalau ditafsirkan sebagai unsigned 8-bit vs signed two's complement 8-bit?"
+  options={[
+    {
+      label: "Unsigned = 255, Signed = -1",
+      feedback: "Tepat! Sebagai unsigned, semua bobotnya (128+64+32+16+8+4+2+1) dijumlahkan jadi 255. Dalam two's complement, MSB bernilai -128 dan 7 bit sisanya bernilai +127, jadi -128 + 127 = -1."
+    },
+    {
+      label: "Unsigned = 255, Signed = -127",
+      feedback: "Unsigned-nya sudah pas, tapi -127 dalam two's complement itu 10000001, bukan 11111111. Ingat, 11111111 + 1 hasilnya 00000000 (dalam 8 bit)."
+    },
+    {
+      label: "Unsigned = 127, Signed = -128",
+      feedback: "Belum tepat. 127 itu 01111111, sedangkan -128 itu 10000000."
+    }
+  ]}
+  correctIndex={0}
+/>
+
+## 3. CPU, Register, RAM, dan Storage
+
+Komputer menjalankan program dengan memindahkan dan mengolah data di antara beberapa lapisan penyimpanan. Masing-masing lapisan punya kompromi antara **kecepatan** dan **kapasitas**.
+
+<MemoryHierarchySVG />
+
+1. **Secondary Storage (SSD/HDD)**: Menyimpan file source code (`main.c`), program executable, dan data secara **persisten** (aman walau listrik mati), tapi terlalu lambat kalau harus diakses instruksi demi instruksi oleh CPU.
+2. **RAM (*Random Access Memory*)**: Memori kerja utama yang sifatnya **volatile** (isinya hilang saat proses selesai atau komputer mati). Ketika program dijalankan, kode dan datanya dimuat dulu ke RAM.
+3. **Cache (L1, L2, L3)**: Memori SRAM super ngebut berukuran kecil di dalam chip CPU. Cache ini otomatis menyimpan salinan data RAM yang baru saja diakses atau lokasinya berdekatan.
+4. **CPU Register**: Slot penyimpanan paling kecil dan paling cepat yang nempel langsung di inti CPU (di arsitektur x86-64 contohnya `RAX`, `RBX`, `RCX`, `RSP` untuk penunjuk stack, dan `RIP` untuk penunjuk instruksi berikutnya).
+
+### Siklus Kerja CPU: Fetch – Decode – Execute
+
+CPU tidak mengerti bahasa C secara langsung. CPU cuma membaca instruksi mesin biner satu per satu lewat siklus dasar ini:
+1. **Fetch**: Ambil instruksi dari memori di alamat yang ditunjuk register `RIP`.
+2. **Decode**: Terjemahkan instruksi itu (operasinya apa, register atau alamat mana yang dipakai).
+3. **Execute**: Jalankan operasinya—misalnya pakai **ALU** (*Arithmetic Logic Unit*) untuk berhitung atau memindahkan data antara RAM dan register.
+
+<FetchDecodeExecuteSim client:visible />
+
+## 4. Alamat Memori & Endianness
+
+Bayangkan memori (RAM dari sudut pandang program kamu) seperti deretan panjang kotak surat bernomor urut `0, 1, 2, 3, ...`. **Setiap kotak surat menampung tepat 1 byte**. Nomor kotak surat itulah yang disebut **memory address** (alamat memori).
+
+- Variabel `char` (1 byte) cukup menempati 1 alamat.
+- Variabel `int` di sistem x86-64 umumnya berukuran **4 byte**, jadi dia butuh **4 alamat berurutan**, misalnya `0x7ffd0010`, `0x7ffd0011`, `0x7ffd0012`, dan `0x7ffd0013`. Alamat variabel `int` itu diambil dari alamat byte pertamanya (`0x7ffd0010`).
+
+Nah, pertanyaan pentingnya: untuk angka 4-byte seperti `0x12345678`, byte mana yang ditaruh di alamat paling kecil (`0x7ffd0010`)—apakah `12` atau `78`?
+- **Big-Endian**: Byte yang paling besar nilainya (*Most Significant Byte*, `12`) ditaruh di alamat paling kecil. Ini cocok dengan cara manusia membaca dari kiri ke kanan, dan dipakai sebagai standar protokol jaringan (*Network Byte Order*).
+- **Little-Endian**: Byte yang paling kecil nilainya (*Least Significant Byte*, `78`) ditaruh di alamat paling kecil. Ini standar di prosesor **x86 dan x86-64** (laptop/PC Windows, WSL, Linux, dan kebanyakan Mac modern ARM64).
+
+<EndiannessVisualizer client:visible />
+
+<BehaviorBadge type="impl" /> Bahasa C **tidak memaksakan** satu endianness tertentu; aturannya bersifat *implementation-defined* mengikuti arsitektur hardware target.
+
+## 5. Program vs Process, Compiler, dan Sistem Operasi
+
+Banyak pemula mengira file hasil kompilasi dan program yang lagi jalan itu hal yang sama. Padahal beda banget:
+
+- **Program**: File pasif di storage (misalnya `hello` di Ubuntu atau `hello.exe` di Windows) yang berisi instruksi mesin dan data awal. Kamu bisa menyalinnya ke flashdisk atau menghapusnya.
+- **Process**: Wujud program yang **sedang dieksekusi** oleh sistem operasi. Satu file program yang sama bisa kamu jalankan tiga kali barengan jadi tiga *process* terpisah, masing-masing punya memori dan status eksekusi sendiri.
+
+### Mengapa Diperlukan Compiler?
+
+CPU cuma paham kode mesin biner, sedangkan manusia menulis source code C yang mudah dibaca dan portabel. Di sinilah **compiler** (seperti `gcc` atau `clang`) bekerja menerjemahkan teks source code C kamu menjadi kode mesin target lewat beberapa tahap:
+
+<CompilationPipelineDiagram client:visible />
+
+### Bagaimana Sistem Operasi Mengisolasi Memori Proses?
+
+Kalau ada 50 program jalan barengan di laptop kamu, kenapa satu program yang salah akses memori tidak langsung menimpa data milik browser atau kernel Linux?
+
+Jawabannya adalah **Virtual Memory**, yang dikelola bareng oleh Sistem Operasi dan hardware **MMU** (*Memory Management Unit*). Setiap process dikasih ilusi seolah-olah dia punya ruang alamat raksasa yang utuh dan terisolasi khusus buat dirinya sendiri.
+
+<ProcessMemoryMapSVG />
+
+Jadi, waktu program C kamu mencetak alamat pointer seperti `0x7ffddf7072a4`, angka itu adalah **Virtual Address**, bukan alamat fisik di keping RAM. Kamu bisa simulasikan cara MMU menerjemahkannya di bawah ini (konsep *paging* dan *TLB* bakal memperdalam intuisi kamu, dan kamu bisa balik ke simulator ini kapan saja saat belajar pointer dan `malloc`):
+
+<VirtualMemoryMMUSim client:visible />
+
+<CommonMistake kind="misconception" title="Mengira Alamat yang Dicetak printf(&quot;%p&quot;, ...) Adalah Alamat Fisik Chip RAM">
+  <p>
+    Alamat yang kamu lihat di program C pada sistem operasi modern (Linux, WSL, Windows, macOS) itu <strong>alamat virtual</strong> di dalam ruang alamat proses tersebut. Demi keamanan, sistem operasi juga mengaktifkan ASLR (<em>Address Space Layout Randomization</em>), jadi angka alamatnya bisa berubah-ubah tiap kali program dijalankan ulang.
+  </p>
+</CommonMistake>
+
+## 6. Menyiapkan Lingkungan Praktik: VS Code & WSL Ubuntu
+
+Semua praktik di buku ini kita kerjakan langsung di komputer kamu pakai **VS Code** dan **WSL Ubuntu** dengan compiler `gcc`.
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch00-setup-wsl"
+  title="Verifikasi Toolchain C di WSL Ubuntu (GCC, GDB, Valgrind)"
+  goal="Memastikan terminal WSL Ubuntu, compiler GCC, debugger GDB, dan utilitas inspeksi binary sudah terpasang dan siap dipakai sebelum menulis program C pertama."
+  filename="cek_lingkungan.sh (perintah langsung di terminal)"
+  steps={[
+    "Buka terminal WSL Ubuntu (atau buka VS Code, tekan Ctrl+` lalu pilih profil terminal WSL Ubuntu).",
+    "Buat folder kerja khusus belajar C, misalnya: mkdir -p ~/belajar-c && cd ~/belajar-c",
+    "Cek apakah compiler gcc, debugger gdb, dan valgrind sudah tersedia pakai perintah di bawah.",
+    "Kalau ada paket yang belum terpasang di Ubuntu, instal dulu dengan: sudo apt update && sudo apt install -y build-essential gdb valgrind"
+  ]}
+  compileCommand="gcc --version && gdb --version | head -n 1"
+  runCommand="uname -m && lscpu | grep -i 'byte order'"
+  predictionPrompt="Berdasarkan penjelasan soal arsitektur PC/laptop modern (x86-64) di atas, kira-kira Byte Order apa yang bakal dilaporkan perintah lscpu di mesin kamu?"
+  expectedOutput={`gcc (Ubuntu 13.x ...) ...\nGNU gdb (Ubuntu ...)\nx86_64\nByte Order:                           Little Endian`}
+  explanation="gcc adalah compiler C yang menerjemahkan source code kamu jadi executable Linux ELF. Perintah lscpu menunjukkan arsitektur x86_64 dan urutan byte Little Endian—persis seperti simulasi Endianness yang baru kamu pelajari."
+  explorationQuestions={[
+    "Berapa versi GCC yang terpasang di WSL Ubuntu kamu?",
+    "Apakah perintah objdump --version dan readelf --version juga sudah tersedia (bagian dari binutils di build-essential)?"
+  ]}
+  modificationChallenge="Coba buka folder ~/belajar-c langsung di VS Code dari terminal WSL dengan menjalankan perintah: code ."
+/>
+
+## Ringkasan Konsep Kunci Bab 0
+
+- **Bit & Byte**: 1 byte = 8 bit ($256$ kombinasi). Satu pola bit yang sama bisa ditafsirkan sebagai bilangan unsigned (`0..255`), signed *two's complement* (`-128..127`), atau karakter ASCII (`65` = `'A'`).
+- **Hexadecimal**: Basis 16; setiap 2 digit hex mewakili tepat 1 byte, super pas buat membaca alamat dan isi memori.
+- **CPU & Hierarki Memori**: CPU menjalankan siklus *Fetch-Decode-Execute* memakai register super cepat, sementara program aktif menempati RAM lewat cache.
+- **Memory Address & Endianness**: Setiap byte punya alamat unik. Di x86-64 (*little-endian*), byte terendah ditaruh di alamat paling kecil.
+- **Program vs Process & Virtual Memory**: Compiler mengubah `main.c` jadi executable; OS memuatnya jadi process di ruang alamat virtual yang diterjemahkan oleh MMU.

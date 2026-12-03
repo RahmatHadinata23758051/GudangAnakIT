@@ -1,0 +1,632 @@
+---
+bookId: "understanding-c"
+chapterId: "ch19"
+chapterNumber: 19
+slug: "19-c-preprocessor"
+title: "C Preprocessor"
+originalTitle: "The C Preprocessor"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+sourceFile: "upstream/bgc/src/bgc_part_1500_cpp.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch17"]
+learningObjectives:
+  - "Memahami posisi C Preprocessor sebelum tahap parsing dan kompilasi kode C."
+  - "Menggunakan #include, #define (makro konstanta dan makro berargumen), serta #undef secara aman."
+  - "Menerapkan kompilasi kondisional (#ifdef, #ifndef, #if, #elif, defined, #elifdef C23) serta makro bawaan."
+  - "Mencegah jebakan presedensi operator dengan tanda kurung ganda serta jebakan semicolon dengan do { ... } while(0)."
+  - "Mengenal #error, #embed (C23), #pragma, _Pragma, #line, dan null directive."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Kenapa #define SQR(x) x * x yang kelihatannya sederhana malah mencetak 19 saat dipanggil SQR(3 + 4)—bukan 49—padahal fungsi biasa int sqr(int x) selalu mengembalikan 49?"
+/>
+
+<TextbookLayer sourceRef="ch19-intro" title="Tahap Pengolahan Teks Sebelum Compiler Bekerja">
+
+Sebelum kode C diubah menjadi instruksi mesin, berkas `.c` melewati **C Preprocessor (`cpp`)**. Bayangkan preprocessor sebagai mesin pengolah teks cerdas yang berjalan di fase awal translasi: ia menyalin isi `#include`, membuang blok kode yang tidak memenuhi kondisi `#if`, dan mengganti makro `#define` menjadi teks C biasa—baru sesudah itu compiler melihat hasil akhirnya.
+
+</TextbookLayer>
+
+## `#include`: Menyisipkan Berkas Header
+<TextbookLayer sourceRef="ch19-s01" title="Header Sistem vs Header Proyek Lokal">
+
+Direktif `#include` menyalin utuh isi berkas lain tepat pada baris tempatnya berada:
+
+```c
+#include <stdio.h>       // Cari di direktori header standar sistem
+#include "modul/helper.h" // Cari relatif terhadap berkas ini lebih dulu
+```
+
+<BehaviorBadge type="ub" /> Aturan penting lintas OS: **jangan pernah memakai backslash (`\`) sebagai pemisah path di `#include`** (termasuk saat mengembangkan di Windows). Standar C menyatakan backslash di dalam nama header memicu *undefined behavior*—selalu pakai forward slash (`/`).
+
+</TextbookLayer>
+
+## Makro Sederhana (`#define`)
+<TextbookLayer sourceRef="ch19-s02" title="Substitusi Token Sebelum Kompilasi">
+
+Makro adalah nama pengenal yang otomatis ditukar (*expanded*) dengan teks pengganti sebelum parsing C dimulai:
+
+```c
+#include <stdio.h>
+
+#define PESAN "Halo, sistem C!"
+#define PI 3.14159
+#define MODE_DEBUG // Makro boleh bernilai kosong (statusnya tetap "defined")
+
+int main(void)
+{
+    printf("%s %.5f\n", PESAN, PI);
+    return 0;
+}
+```
+
+Perlu diingat: **makro tidak mengenal tipe data**. Compiler hanya melihat hasil akhir teks `printf("%s %.5f\n", "Halo, sistem C!", 3.14159);`. Konvensi baku menamai makro dengan huruf kapital semua (`ALL_CAPS`) supaya programmer langsung sadar bagian itu diproses secara tekstual, bukan variabel C biasa.
+
+Untuk konstanta bertipe jelas di dalam fungsi, variabel `const` modern sering lebih aman; namun sebelum C23 (`constexpr`), makro tetap diperlukan untuk nilai konstan waktu-kompilasi di label `case` atau ukuran array tetap.
+
+</TextbookLayer>
+
+## Kompilasi Kondisional (*Conditional Compilation*)
+<TextbookLayer sourceRef="ch19-s03" title="Memilih Kode pada Waktu Kompilasi">
+
+Berbeda dengan `if (...)` yang dievaluasi CPU saat program berjalan (*runtime*), direktif kondisional preprocessor memilih kode pada **waktu kompilasi** (*compile time*): kode di cabang yang salah dibuang total dari executable. Ini kunci menulis program portabel lintas Windows/Linux/macOS atau menyalakan log debug hanya saat development.
+
+</TextbookLayer>
+
+### `#ifdef` dan `#endif`
+<TextbookLayer sourceRef="ch19-s04" title="Menyertakan Blok Jika Makro Ada">
+
+```c
+#define EXTRA_LOG
+
+#ifdef EXTRA_LOG
+    printf("Diagnostik aktif!\n");
+#endif
+```
+
+Jika `#define EXTRA_LOG` dihapus atau dikomentari, baris `printf` di dalamnya tidak pernah diteruskan ke compiler. Kamu juga bisa menyuntikkan definisi makro langsung dari terminal tanpa mengedit berkas lewat flag `-D` GCC (`gcc -DEXTRA_LOG app.c`).
+
+</TextbookLayer>
+
+### `#ifndef` dan Include Guards
+<TextbookLayer sourceRef="ch19-s05" title="Memeriksa Makro Belum Ada">
+
+Kebalikan dari `#ifdef` adalah `#ifndef` (*if not defined*). Pola paling terkenalnya adalah **include guard** di setiap berkas `.h`:
+
+```c
+#ifndef KONFIG_H
+#define KONFIG_H
+
+int muat_konfig(void);
+
+#endif
+```
+
+</TextbookLayer>
+
+### `#else`
+<TextbookLayer sourceRef="ch19-s06" title="Cabang Alternatif Preprocessor">
+
+```c
+#ifdef EXTRA_LOG
+    puts("Mode detail aktif");
+#else
+    puts("Mode standar");
+#endif
+```
+
+</TextbookLayer>
+
+### `#elifdef` dan `#elifndef` (C23)
+<TextbookLayer sourceRef="ch19-s07" title="Rantai Kondisional Terdefinisi di C23">
+
+<BehaviorBadge type="standard" /> Standar **C23** menambahkan `#elifdef` (*else if defined*) dan `#elifndef` untuk menyederhanakan rantai pengecekan makro:
+
+```c
+#ifdef MODE_1
+    puts("Mode 1");
+#elifdef MODE_2
+    puts("Mode 2");
+#else
+    puts("Mode lain");
+#endif
+```
+
+</TextbookLayer>
+
+### `#if`, `#elif`, dan Operator `defined`
+<TextbookLayer sourceRef="ch19-s08" title="Evaluasi Ekspresi Konstan dan Portabilitas Pra-C23">
+
+Direktif `#if` dan `#elif` memeriksa apakah ekspresi konstan integer bernilai bukan nol:
+
+```c
+#define LOG_LEVEL 1
+
+#if LOG_LEVEL == 0
+    puts("Senyap");
+#elif LOG_LEVEL == 1
+    puts("Normal");
+#else
+    puts("Detail penuh");
+#endif
+```
+
+Trik paling berguna saat debugging adalah membungkus blok kode panjang (meskipun di dalamnya ada komentar `/* ... */`) dengan `#if 0 ... #endif`—jauh lebih aman daripada mengomentari blok karena komentar `/* ... */` tidak bisa bersarang.
+
+<SourceFootnote id="ch19-fn001" label="Kenapa #if 0 Lebih Aman dari /* ... */?">
+
+Jika di tengah fungsi ada komentar `/* catatan */`, menaruh `/*` di awal dan `*/` di akhir akan langsung tertutup oleh `*/` pertama di dalam fungsi. Sebaliknya, `#if 0` dan `#endif` bisa bersarang tanpa merusak komentar di dalamnya.
+
+</SourceFootnote>
+
+Selain itu, agar rantai pengecekan `#elifdef` tetap berjalan di compiler C99/C11/C17, gunakan operator **`defined`**:
+
+```c
+#if defined(__linux__)
+    // Kode khusus Linux
+#elif defined(_WIN32)
+    // Kode khusus Windows
+#else
+    // Sistem lain
+#endif
+```
+
+</TextbookLayer>
+
+### `#undef`: Mencabut Definisi Makro
+<TextbookLayer sourceRef="ch19-s09" title="Menghapus Makro setelah Baris Tertentu">
+
+```c
+#define SEMENTARA 10
+// SEMENTARA aktif di sini
+#undef SEMENTARA
+// Setelah baris ini, SEMENTARA tidak lagi terdefinisi
+```
+
+</TextbookLayer>
+
+## Makro Bawaan (*Predefined Macros*)
+<TextbookLayer sourceRef="ch19-s10" title="Informasi Otomatis dari Compiler">
+
+Standar C menyediakan sekumpulan makro bawaan untuk mengetahui informasi berkas, baris, tanggal build, dan versi bahasa.
+
+</TextbookLayer>
+
+### Makro Wajib Standar C
+<TextbookLayer sourceRef="ch19-s11" title="Daftar Makro Predefined Standar">
+
+| Makro / Pengenal | Tipe / Nilai | Deskripsi |
+|---|---|---|
+| `__FILE__` | String literal | Nama berkas sumber saat ini |
+| `__LINE__` | Integer | Nomor baris saat ini |
+| `__func__` | `const char[]` (mulai C99) | Nama fungsi saat ini (pengenal compiler, bukan makro preprocessor) |
+| `__DATE__` | String literal | Tanggal kompilasi (`Mmm dd yyyy`) |
+| `__TIME__` | String literal | Waktu kompilasi (`hh:mm:ss`) |
+| `__STDC__` | `1` | Menandakan compiler patuh standar ISO C |
+| `__STDC_HOSTED__` | `1` atau `0` | `1` jika berjalan di OS (*hosted*), `0` jika bare-metal (*freestanding*) |
+| `__STDC_VERSION__` | `long` (`yyyymmL`) | Kode versi standar C yang digunakan |
+
+<SourceFootnote id="ch19-fn002" label="Perbedaan __func__ dan __STDC_HOSTED__">
+
+`__func__` sebenarnya bukan makro preprocessor melainkan variabel lokal konstan implisit `static const char __func__[] = "...";` sejak C99. Sementara itu, lingkungan *hosted* memiliki pustaka standar penuh (`stdio.h`, `malloc`), sedangkan *freestanding* (misalnya kernel OS/mikrokontroler) hanya mewajibkan header inti seperti `<stdint.h>` dan `<limits.h>`.
+
+</SourceFootnote>
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("Fungsi: %s | Berkas: %s:%d | C=%ld\n",
+           __func__, __FILE__, __LINE__, __STDC_VERSION__);
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+#### Nilai `__STDC_VERSION__` Antar Edisi C
+<TextbookLayer sourceRef="ch19-s12" title="Mendeteksi Versi Standar C Saat Kompilasi">
+
+| Versi C | Standar ISO | `__STDC_VERSION__` |
+|---|---|---|
+| C89/C90 | ISO/IEC 9899:1990 | Tidak terdefinisi (`199409L` pada Amandemen 1995) |
+| C99 | ISO/IEC 9899:1999 | `199901L` |
+| C11 | ISO/IEC 9899:2011 | `201112L` |
+| C17/C18 | ISO/IEC 9899:2018 | `201710L` |
+| C23 | ISO/IEC 9899:2024 | `202311L` |
+
+Karena nilainya selalu naik secara urut, kamu bisa mensyaratkan fitur minimal seperti `#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L`.
+
+</TextbookLayer>
+
+### Makro Opsional Kemampuan Sistem
+<TextbookLayer sourceRef="ch19-s13" title="Mengecek Fitur Opsional Implementasi">
+
+| Makro Opsional | Arti Saat Bernilai `1` / Terdefinisi |
+|---|---|
+| `__STDC_IEC_559__` | Mendukung standar floating-point IEEE-754 |
+| `__STDC_IEC_559_COMPLEX__` | Mendukung tipe bilangan kompleks IEEE-754 |
+| `__STDC_ISO_10646__` | `wchar_t` menyimpan *code point* Unicode |
+| `__STDC_MB_MIGHT_NEQ_WC__` | Nilai karakter multibyte bisa berbeda dari `wchar_t` |
+| `__STDC_UTF_16__` / `__STDC_UTF_32__` | `char16_t` / `char32_t` memakai UTF-16 / UTF-32 |
+| `__STDC_ANALYZABLE__` | Mendukung Annex L (*Analyzability* untuk analisis statis) |
+| `__STDC_LIB_EXT1__` | Mendukung Annex K (fungsi `_s` opsional) |
+| `__STDC_NO_ATOMICS__` | **Tidak** mendukung `_Atomic` dan `<stdatomic.h>` |
+| `__STDC_NO_COMPLEX__` | **Tidak** mendukung `<complex.h>` |
+| `__STDC_NO_THREADS__` | **Tidak** mendukung `<threads.h>` |
+| `__STDC_NO_VLA__` | **Tidak** mendukung *variable-length array* (VLA) |
+
+</TextbookLayer>
+
+## Makro Berargumen (*Function-Like Macros*)
+<TextbookLayer sourceRef="ch19-s14" title="Kapan Pakai Makro vs Fungsi Biasa?">
+
+Makro bisa menerima argumen seperti panggilan fungsi, namun aturan mainnya tegas: **jika operasi tersebut bisa ditulis sebagai fungsi biasa (atau `static inline`), pakai fungsi!** Gunakan makro berargumen hanya untuk kasus yang tidak bisa dikerjakan fungsi—seperti mengambil `__FILE__`/`__LINE__`, manipulasi token (`#` / `##`), atau abstraksi portabilitas lintas platform.
+
+</TextbookLayer>
+
+### Makro Satu Argumen dan Jebakan Presedensi
+<TextbookLayer sourceRef="ch19-s15" title="Aturan Emas Tanda Kurung Ganda">
+
+Mengapa `#define SQR(x) x * x` rusak saat dipanggil `SQR(3 + 4)`? Karena substitusi teks mentah menghasilkan `3 + 4 * 3 + 4` = `3 + 12 + 4` = **`19`**!
+
+Even jika kita mengurung parameter menjadi `(x) * (x)`, ekspresi `144 / SQR(3 + 4)` mekar menjadi `144 / (3 + 4) * (3 + 4)` = `(144 / 7) * 7`, masih tetap salah! **Aturan emas makro ekspresi**: selalu kurung **setiap kemunculan parameter** sekaligus **seluruh badan makro**:
+
+```c
+#define SQR(x) ((x) * (x)) // Aman terhadap presedensi luar maupun dalam
+```
+
+<CommonMistake title="Bahaya Efek Samping pada Argumen Makro: SQR(i++)">
+
+Sekalipun sudah ditulis `((x) * (x))`, memanggil `SQR(i++)` akan mekar menjadi `((i++) * (i++))`! Variabel `i` dimodifikasi dua kali tanpa urutan evaluasi yang terdefinisi—memicu <BehaviorBadge type="ub" /> *undefined behavior*! Itulah alasan kuat lain untuk mengutamakan fungsi `inline` biasa untuk komputasi angka.
+
+</CommonMistake>
+
+</TextbookLayer>
+
+### Makro dengan Banyak Argumen
+<TextbookLayer sourceRef="ch19-s16" title="Membungkus Rumus atau Daftar Argumen">
+
+Kamu bisa mendefinisikan makro multi-argumen—bahkan satu makro yang mekar menjadi dua argumen sekaligus bagi `printf()` (tentu tetap waspada terhadap argumen berefek samping seperti `i++`):
+
+```c
+#include <math.h>
+#include <stdio.h>
+
+#define QUADP(a, b, c) ((-(b) + sqrt((b)*(b) - 4 * (a) * (c))) / (2 * (a)))
+#define QUADM(a, b, c) ((-(b) - sqrt((b)*(b) - 4 * (a) * (c))) / (2 * (a)))
+#define QUAD(a, b, c)  QUADP(a, b, c), QUADM(a, b, c)
+
+int main(void)
+{
+    printf("Akar 2x^2 + 10x + 5 = 0 -> %.6f dan %.6f\n", QUAD(2, 10, 5));
+    return 0;
+}
+```
+
+(Jika mengompilasi di Linux dengan `gcc`, sertakan `-lm` bila memanggil fungsi `<math.h>` non-konstan.)
+
+</TextbookLayer>
+
+### Makro Variadic (`...` dan `__VA_ARGS__`)
+<TextbookLayer sourceRef="ch19-s17" title="Menerima Jumlah Argumen Bebas">
+
+Dengan menaruh elipsis `...` sebagai parameter terakhir, seluruh argumen sisanya ditangkap oleh `__VA_ARGS__`—sangat berguna untuk membungkus fungsi log seperti `printf`:
+
+```c
+#define LOG_ERR(fmt, ...) fprintf(stderr, "[ERROR] " fmt "\n", __VA_ARGS__)
+```
+
+*(Mulai C23, `__VA_OPT__(,)` turut hadir untuk menghilangkan koma sisa dengan bersih saat `__VA_ARGS__` kosong.)*
+
+</TextbookLayer>
+
+### *Stringification* (`#`)
+<TextbookLayer sourceRef="ch19-s18" title="Mengubah Token Argumen Menjadi String Literal">
+
+Menaruh tanda `#` sebelum nama parameter di dalam makro memaksa preprocessor membungkus token argumen tersebut dengan tanda kutip ganda menjadi string literal:
+
+```c
+#define PRINT_INT_VAL(x) printf("%s = %d\n", #x, (x))
+
+int nilai = 42;
+PRINT_INT_VAL(nilai); // Mekar menjadi: printf("%s = %d\n", "nilai", (nilai));
+```
+
+Trik ini juga dapat digabung dengan `__VA_ARGS__`: `#define TO_STR(...) #__VA_ARGS__`.
+
+</TextbookLayer>
+
+### Penggabungan Token (`##`)
+<TextbookLayer sourceRef="ch19-s19" title="Menempelkan Dua Token Menjadi Satu Pengenal">
+
+Operator `##` (*token pasting*) menggabungkan dua token yang bersebelahan menjadi satu token baru saat preprocessing—sering dipakai untuk menghasilkan nama fungsi atau literal gabungan:
+
+```c
+#define CAT(a, b) a ## b
+double x = CAT(3.14, 1592); // Menjadi 3.141592
+```
+
+</TextbookLayer>
+
+## Makro Multibaris & Idiom `do { ... } while(0)`
+<TextbookLayer sourceRef="ch19-s20" title="Mengapa Blok Makro Wajib Dibungkus do-while(0)">
+
+Makro panjang dapat dipecah ke beberapa baris dengan meletakkan backslash `\` tepat di karakter paling akhir tiap baris (pastikan tidak ada spasi sesudah `\`!).
+
+Jika makro berisi beberapa pernyataan (*statements*), jangan hanya membungkusnya dengan `{ ... }`:
+
+```c
+// BERBAHAYA:
+#define FOO(x) { (x)++; }
+
+if (kondisi)
+    FOO(i); // Mekar jadi: if (kondisi) { (i)++; }; -> semicolon memutus if!
+else        // ERROR: 'else' without a previous 'if'
+    ...
+```
+
+Solusi standar industri di seluruh kode kernel Linux dan pustaka C profesional adalah membungkus makro pernyataan multibaris dengan **`do { ... } while(0)` tanpa titik koma di ujungnya**:
+
+```c
+#define PRINT_RANGE(a, b) do { \
+    int limit = (a) * (b); \
+    for (int i = 0; i < limit; i++) { \
+        printf("%d\n", i); \
+    } \
+} while(0)
+```
+
+Saat pemanggil menulis `PRINT_RANGE(2, 4);`, tanda `;` dari pemanggil menutup pernyataan `do ... while(0);` menjadi satu unit tunggal yang valid di dalam maupun di luar `if-else`, sementara compiler langsung mengoptimalkan loop `while(0)` tanpa overhead runtime apa pun.
+
+</TextbookLayer>
+
+## Studi Kasus: Membangun Makro `ASSERT` Kustom
+<TextbookLayer sourceRef="ch19-s21" title="Menggabungkan __FILE__, __LINE__, #c, dan do-while(0)">
+
+Sekarang mari rangkai seluruh teknik di atas menjadi makro diagnostik produksi yang mencetak berkas, baris, kondisi ekspresi yang gagal, dan pesan error kustom, lengkap dengan saklar compile-time:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+#define ASSERT_ENABLED 1
+
+#if ASSERT_ENABLED
+#define ASSERT(cond, msg) \
+do { \
+    if (!(cond)) { \
+        fprintf(stderr, __FILE__ ":%d: assertion '%s' gagal: %s\n", \
+                __LINE__, #cond, (msg)); \
+        exit(EXIT_FAILURE); \
+    } \
+} while(0)
+#else
+#define ASSERT(cond, msg) do { (void)sizeof(cond); (void)sizeof(msg); } while(0)
+#endif
+```
+
+Di C, dua string literal yang bersebelahan (`__FILE__ ":%d..."`) otomatis disatukan compiler menjadi satu string. Menulis cabang non-aktif memakai `(void)sizeof(...)` juga menjaga compiler tetap memeriksa sintaks ekspresi tanpa mengeksekusinya dan bebas peringatan variabel tak terpakai.
+
+</TextbookLayer>
+
+## Direktif `#error`
+<TextbookLayer sourceRef="ch19-s22" title="Menghentikan Build dengan Pesan Error Eksplisit">
+
+Jika suatu syarat platform wajib tidak terpenuhi, paksa kompilasi berhenti seketika pada fase preprocessor dengan `#error`:
+
+```c
+#ifndef __STDC_IEC_559__
+    #error Program ini membutuhkan floating-point IEEE-754.
+#endif
+```
+
+*(Sejak C23, `#warning` juga resmi distandarisasi untuk mencetak peringatan kompilasi non-fatal.)*
+
+</TextbookLayer>
+
+## Direktif `#embed` (C23)
+<TextbookLayer sourceRef="ch19-s23" title="Menyematkan Aset Biner Langsung saat Kompilasi">
+
+<BehaviorBadge type="standard" /> Diperkenalkan pada **C23** (didukung GCC 15+ / Clang 19+): `#embed` memungkinkan compiler membaca isi berkas biner (seperti firmware, shader, atau gambar ikon) saat kompilasi dan menanamkan seluruh byte-nya (`0..255` jika `CHAR_BIT == 8`) sebagai daftar konstanta integer langsung di dalam array:
+
+```c
+const unsigned char aset[] = {
+#embed "ikon.bin"
+};
+```
+
+Berkas lokal dicari dengan `"..."`, sedangkan `"<...>"` mencari jalur pencarian sistem.
+
+</TextbookLayer>
+
+### Parameter Tambahan pada `#embed`
+<TextbookLayer sourceRef="ch19-s24" title="Memodifikasi Perilaku #embed">
+
+Standar C23 mendefinisikan beberapa parameter pada `#embed`—masing-masing juga tersedia dalam bentuk terlindung dua garis bawah (seperti `__limit__(n)`) bila suatu kebetulan proyekmu mendefinisikan makro bernama `limit`.
+
+</TextbookLayer>
+
+### `limit(n)`
+<TextbookLayer sourceRef="ch19-s25" title="Membatasi Jumlah Maksimum Byte yang Disematkan">
+
+`#embed "/dev/urandom" limit(16)` membatasi penyematan paling banyak `16` elemen—penting saat membaca berkas perangkat karakter tanpa akhir seperti `/dev/urandom`.
+
+</TextbookLayer>
+
+### `if_empty(tokens)`
+<TextbookLayer sourceRef="ch19-s26" title="Nilai Cadangan Saat Berkas Berukuran 0 Byte">
+
+Jika berkas target ditemukan tetapi panjangnya `0` byte (atau diset `limit(0)`), `if_empty(999)` menggantikannya dengan token tersebut alih-alih menghasilkan daftar kosong.
+
+</TextbookLayer>
+
+### `prefix(tokens)` dan `suffix(tokens)`
+<TextbookLayer sourceRef="ch19-s27" title="Menambah Token Awal/Akhir Hanya Jika Tidak Kosong">
+
+`prefix(...)` dan `suffix(...)` hanya aktif bila berkas **tidak kosong**. Trik cerdas standar C23 untuk menyematkan aset biner lalu memastikan array tetap berakhiran sentinel `0` yang sah meski berkasnya 0 byte:
+
+```c
+const unsigned char data[] = {
+#embed "payload.dat" suffix(,)
+    0
+};
+```
+
+Jika `payload.dat` berisi `11, 22`, hasilnya `{11, 22, 0}`. Jika kosong, `suffix(,)` otomatis menghilang sehingga tetap menjadi `{0}` yang valid!
+
+</TextbookLayer>
+
+### `__has_embed(...)`
+<TextbookLayer sourceRef="ch19-s28" title="Memeriksa Ketersediaan Berkas atau Parameter sebelum #embed">
+
+Di dalam `#if`, fungsi preprocessor `__has_embed("file")` menguji status berkas sebelum benar-benar menyematkannya:
+
+| Nilai Kembalian `__has_embed()` | Arti |
+|---|---|
+| `__STDC_EMBED_NOT_FOUND__` (`0`) | Berkas tidak ada atau ada parameter yang tidak didukung compiler |
+| `__STDC_EMBED_FOUND__` | Berkas ditemukan dan berisi data |
+| `__STDC_EMBED_EMPTY__` | Berkas ditemukan tetapi berukuran 0 byte |
+
+</TextbookLayer>
+
+### Parameter Ekstensi Vendor
+<TextbookLayer sourceRef="ch19-s29" title="Memeriksa Dukungan Ekstensi Vendor dengan __FILE__">
+
+Compiler boleh menambahkan parameter non-standar dengan namespace vendor (`vendor::param`). Karena `__has_embed` juga mengembalikan `0` saat menemukan parameter tak dikenal, kamu bisa menguji dukungan ekstensi terhadap berkas sumber yang pasti ada lewat `#if __has_embed(__FILE__ vendor::param(...))`.
+
+</TextbookLayer>
+
+### Menyematkan Nilai Multibyte
+<TextbookLayer sourceRef="ch19-s30" title="Batasan Lebar Elemen #embed">
+
+Pada C23 standar, `#embed` bekerja pada tingkat elemen per byte/unit `CHAR_BIT`, bukan langsung mempaketkannya menjadi array `uint32_t` atau `uint64_t` multibyte secara otomatis.
+
+</TextbookLayer>
+
+## Direktif `#pragma`
+<TextbookLayer sourceRef="ch19-s31" title="Instruksi Khusus kepada Compiler">
+
+Direktif `#pragma` (*pragmatic*) mengirim instruksi spesifik ke compiler. Gunakan hanya jika dokumentasi compiler atau pustaka memang memerlukannya.
+
+</TextbookLayer>
+
+### Pragma Non-Standar
+<TextbookLayer sourceRef="ch19-s32" title="Ekstensi Compiler & Paralelisme OpenMP">
+
+Contoh populernya antara lain `#pragma omp parallel for` untuk OpenMP atau `#pragma once`. <BehaviorBadge type="iso" /> Standar C menjamin compiler **wajib mengabaikan secara diam-diam** `#pragma` mana pun yang tidak dikenalinya (meski bisa memunculkan peringatan jika `-Wunknown-pragmas` aktif).
+
+</TextbookLayer>
+
+### Pragma Standar (`#pragma STDC`)
+<TextbookLayer sourceRef="ch19-s33" title="Tiga Pragma Resmi ISO C">
+
+Formatnya `#pragma STDC <nama> <ON|OFF|DEFAULT>` untuk mengendalikan detail kalkulasi numerik:
+
+| Pragma Standar | Fungsi |
+|---|---|
+| `FP_CONTRACT` | Mengizinkan penggabungan operasi floating-point (mis. instruksi FMA) untuk mengurangi pembulatan antara. |
+| `FENV_ACCESS` | Wajib `ON` bila kode mengakses flag lingkungan floating-point (`<fenv.h>`). |
+| `CX_LIMITED_RANGE` | Mengizinkan optimasi rumus aljabar bilangan kompleks cepat saat aman dari overflow/underflow. |
+
+</TextbookLayer>
+
+### Operator `_Pragma`
+<TextbookLayer sourceRef="ch19-s34" title="Menghasilkan Pragma dari Dalam Makro">
+
+Karena makro `#define` tidak bisa memproduksi direktif `#pragma` langsung, standar menyediakan operator `_Pragma("...")` yang setara—misalnya `#define PRAGMA(x) _Pragma(#x)`.
+
+</TextbookLayer>
+
+## Direktif `#line`
+<TextbookLayer sourceRef="ch19-s35" title="Mengubah __LINE__ dan __FILE__ untuk Code Generator">
+
+`#line 300 "berkas_asli.y"` menimpa nomor baris dan nama berkas pelaporan compiler. Fitur ini hampir tidak pernah ditulis manual; pemakai utamanya adalah generator kode (seperti `bison`, `flex`, atau `c2nim`) agar pesan error compiler mengarah ke berkas sumber asli sebelum ditranspilasi ke C.
+
+</TextbookLayer>
+
+## Direktif Kosong (*Null Directive*)
+<TextbookLayer sourceRef="ch19-s36" title="Baris dengan Tanda # Tunggal">
+
+Baris yang hanya berisi karakter `#` sendirian diabaikan total oleh preprocessor tanpa efek apa pun—hanya peninggalan tata bahasa klasik C yang terkadang dipakai sebagai pemisah visual antar blok kondisional.
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Mengintip Hasil Kerja Preprocessor Secara Langsung dengan gcc -E"
+  assumptions="GCC / Clang di WSL Ubuntu Linux (Translation Phases 1–4)"
+>
+
+Preprocessor tidak pernah mengeksekusi program—ia murni transformator teks! Jalankan `gcc -E berkas.c` di terminal WSL untuk menghentikan GCC tepat sesudah tahap preprocessing. Kamu akan melihat seluruh komentar lenyap, `#include <stdio.h>` mekar jadi ratusan baris prototipe pustaka standar, cabang `#if` yang gagal terhapus, dan seluruh makro berubah menjadi teks C final sebelum parser bekerja.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch19-cpp-expand"
+  title="Mengamati Ekspansi Makro, Stringification, dan -D dari Baris Perintah"
+  goal="Menjalankan gcc -E untuk melihat kode C sesungguhnya setelah makro SQR, PRINT_EXPR, dan flag kompilasi -DFEATURE_X diproses."
+  filename="uji_macro.c"
+  steps={[
+    "Buat berkas uji_macro.c di ~/belajar-c.",
+    "Jalankan gcc -E uji_macro.c | tail -n 25 buat melihat hasil ekspansi murni tanpa kompilasi.",
+    "Kompilasi dengan -DFEATURE_X lalu tanpa -DFEATURE_X, dan bandingkan keluarannya."
+  ]}
+  starterCode={`#include <stdio.h>
+
+#define SQR_BAD(x) x * x
+#define SQR_GOOD(x) ((x) * (x))
+#define PRINT_EXPR(x) printf("%s = %d\\n", #x, (x))
+
+int main(void)
+{
+    PRINT_EXPR(SQR_BAD(3 + 4));
+    PRINT_EXPR(SQR_GOOD(3 + 4));
+
+#ifdef FEATURE_X
+    puts("FEATURE_X aktif saat compile time!");
+#else
+    puts("FEATURE_X tidak aktif.");
+#endif
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -DFEATURE_X uji_macro.c -o uji_macro"
+  runCommand="./uji_macro"
+  predictionPrompt="Angka berapa yang dicetak PRINT_EXPR(SQR_BAD(3 + 4)) dibanding PRINT_EXPR(SQR_GOOD(3 + 4))?"
+  expectedOutput={`SQR_BAD(3 + 4) = 19
+SQR_GOOD(3 + 4) = 49
+FEATURE_X aktif saat compile time!`}
+  explanation={'gcc -E mengganti #x menjadi string literal "SQR_BAD(3 + 4)", mengekspansi SQR_BAD(3 + 4) menjadi 3 + 4 * 3 + 4 (= 19), dan hanya menyertakan puts() di cabang #ifdef karena flag -DFEATURE_X diberikan.'}
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch19-q1-dowhile"
+  question={'Kenapa makro multibaris di C hampir selalu dibungkus pakai do { ... } while(0) tanpa titik koma di akhir?'}
+  options={[
+    {
+      label: "Agar titik koma dari pemanggil menutup pernyataan do-while secara utuh sehingga aman di dalam cabang if/else tanpa kurung kurawal.",
+      feedback: "Benar! Kalau cuma pakai { ... }, panggilan FOO(i); di dalam cabang if bakal berubah jadi {}; yang langsung memutus if dan memicu syntax error di else."
+    },
+    {
+      label: "Agar isi makro selalu dijalankan berulang kali sampai kondisi bernilai nol.",
+      feedback: "Salah. while(0) justru menjamin blok di dalamnya dieksekusi tepat satu kali."
+    },
+    {
+      label: "Karena preprocessor tidak mendukung tanda kurung kurawal { } di dalam #define.",
+      feedback: "Salah. Preprocessor bisa mengekspansi kurung kurawal biasa, tapi sintaks C setelah ekspansi rusak saat ketemu statement if/else."
+    }
+  ]}
+  correctIndex={0}
+/>

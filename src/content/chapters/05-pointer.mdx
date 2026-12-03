@@ -1,0 +1,276 @@
+---
+bookId: "understanding-c"
+chapterId: "ch05"
+chapterNumber: 5
+slug: "05-pointer"
+title: "Pointer"
+originalTitle: "Pointers — Cower In Fear!"
+sourceFile: "upstream/bgc/src/bgc_part_0400_pointers.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch00", "ch04"]
+learningObjectives:
+  - "Memahami hubungan langsung antara variabel, byte di memori, dan alamat memori (memory address)."
+  - "Menggunakan operator address-of (&) untuk mengambil alamat variabel dan format specifier %p pada printf()."
+  - "Mendeklarasikan variabel pointer (int *p) serta membedakan tanda * saat deklarasi dan saat dereference."
+  - "Mengubah variabel di luar scope fungsi dengan mengirim pointer sebagai argumen."
+  - "Menghindari bahaya dereferencing NULL pointer dan uninitialized (wild) pointer."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { CodeMemoryStepper } from "@/components/visualizers/CodeMemoryStepper";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { CodingExercise } from "@/components/quizzes/CodingExercise";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question="Kalau variabel biasa int x = 10; menempati 4 byte di alamat 0x7ffd0010, apakah variabel pointer int *p = &x; juga punya alamat memorinya sendiri?">
+
+  Tebak dulu dalam hati: apakah `p` cuma sekadar "nama lain" dari `x`, ataukah `p` adalah variabel fisik tersendiri di memori yang isinya berupa angka alamat milik `x`?
+
+</OpeningQuestion>
+
+<TextbookLayer sourceRef="ch05-s00" title="Kenapa Pointer Penting?">
+
+Pointer sering dianggap bagian paling menyeramkan dari bahasa C—padahal kalau dijelaskan dari cara kerja memori, idenya sebenarnya sangat sederhana.
+
+Kalau kamu pernah memakai Java, Python, atau JavaScript, kamu sebenarnya sudah sering bertemu konsep **reference**: satu variabel yang menunjuk ke objek di memori. Di bahasa tingkat tinggi, mekanisme menunjuk itu disembunyikan oleh *runtime*. Di bahasa C, tidak ada yang disembunyikan: C memaksa kita menulis secara eksplisit kapan kita memegang **nilai datanya**, dan kapan kita memegang **alamat tempat data itu disimpan**.
+
+</TextbookLayer>
+
+## Memori, Alamat, dan Operator `&`
+<TextbookLayer sourceRef="ch05-s01" title="Memori dan Alamat (&)">
+
+Setiap kali program berjalan, sistem operasi memberi ruang memori yang bisa dibayangkan seperti deretan panjang kotak bernomor urut—masing-masing kotak menyimpan **1 byte** (8 bit, bernilai `0`–`255`). Nomor urut kotak itu disebut **alamat memori** (*memory address*).
+
+Tidak semua tipe data muat dalam 1 byte. Di sistem x86-64 Linux, satu `int` membutuhkan **4 byte berurutan** di memori (urutan byte penyusunnya disebut *endianness*—pada PC modern x86-64 memakai *little-endian*).
+
+Sekarang definisi intinya: **pointer adalah variabel yang isinya berupa angka alamat memori**. Sama seperti variabel `int` menyimpan bilangan bulat `10` dan `float` menyimpan `3.14`, variabel pointer menyimpan alamat memori tempat suatu data berada—persis seperti nomor loker atau alamat rumah di selembar kartu pos. Alamat rumah bukanlah rumahnya, melainkan petunjuk lokasi untuk menemukan rumah tersebut.
+
+Untuk mengetahui di alamat mana sebuah variabel disimpan, C menyediakan operator **address-of (`&`)**. Untuk mencetak alamat lewat `printf()`, kita menggunakan format specifier `%p` (umumnya dicetak dalam format heksadesimal, dan di-cast ke `(void *)` agar sesuai standar `printf`):
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int i = 10;
+
+    printf("Nilai i  = %d\n", i);
+    printf("Alamat i = %p\n", (void *)&i);
+}
+```
+
+Contoh keluaran di Linux x86-64:
+
+```text
+Nilai i  = 10
+Alamat i = 0x7ffddf7072a4
+```
+
+Angka heksadesimal `0x7ffddf7072a4` adalah alamat byte pertama dari variabel `i` di **virtual memory** proses tersebut. Kita hampir tidak pernah peduli angka persisnya karena angkanya bisa berubah setiap kali program dijalankan ulang (akibat ASLR di OS); yang penting bagi kita adalah kemampuannya menunjuk tepat ke `i`.
+
+</TextbookLayer>
+
+## Tipe Variabel Pointer (`int *`)
+<TextbookLayer sourceRef="ch05-s02" title="Deklarasi Tipe Pointer">
+
+Setelah bisa mengambil alamat dengan `&i`, kita perlu menyimpannya di variabel khusus bertipe pointer. Tipe pointer ditandai dengan tanda bintang (`*`) di depan nama variabel:
+
+```c
+int i = 10;   // 'i' bertipe int
+int *p = &i;  // 'p' bertipe "pointer ke int" (int *) dan menyimpan alamat i
+```
+
+Perhatikan kesesuaian tipe di kiri dan kanan tanda `=`:
+- `i` bertipe `int`, maka ekspresi `&i` bertipe `int *` (*pointer ke int*).
+- Variabel `p` juga bertipe `int *`, sehingga `p = &i;` langsung cocok.
+
+Jika `p` baru dideklarasikan (`int *p;`) tanpa diberi nilai awal, isi alamatnya berupa nilai sampah (*wild pointer*)—jangan pernah dipakai sebelum diarahkan ke alamat sah atau `NULL`!
+
+</TextbookLayer>
+
+## Mengakses & Mengubah Data Lewat Pointer (*Dereferencing*)
+<TextbookLayer sourceRef="ch05-s03" title="Dereferencing (*)">
+
+Menyimpan alamat saja belum berguna kalau kita tidak bisa membuka isi kotak di alamat tersebut. Aksi mengikuti alamat pointer untuk membaca atau mengubah nilai aslinya disebut **dereferencing**, memakai **indirection operator (`*`)** di depan nama pointer:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int x = 10;
+    int *p = &x;  // Di sini '*' adalah BAGIAN DARI TIPE ("pointer ke int")
+
+    *p = 25;      // Di sini '*' adalah DEREFERENCE ("ubah nilai di alamat yang ditunjuk p")
+
+    printf("x  = %d\n", x);   // Mencetak 25
+    printf("*p = %d\n", *p);  // Mencetak 25
+}
+```
+
+Hati-hati jangan tertukar dua fungsi simbol `*`:
+- **Saat deklarasi** (`int *p`): berarti *"buat variabel pointer ke `int`"*.
+- **Di dalam ekspresi** (`*p = 25` atau `printf("%d", *p)`): berarti *"buka alamat yang disimpan `p`, lalu baca atau ubah isinya"*.
+
+Di memori, `x` berubah dari `10` menjadi `25` karena `*p = 25` menulis langsung ke alamat memori milik `x`.
+
+</TextbookLayer>
+
+<CodeMemoryStepper client:visible preset="basic-pointer" />
+
+## Mengirim Pointer ke Fungsi
+<TextbookLayer sourceRef="ch05-s04" title="Mengirim Pointer sebagai Argumen">
+
+Di [Bab 4: Fungsi](/learn/c/04-fungsi/), kita melihat bahwa `increment(i)` gagal mengubah `i` karena C selalu menyalin nilai argumen (*pass by value*).
+
+Pointer memecahkan batasan itu secara elegan. Saat kita mengirim **`&i`** ke fungsi:
+1. Nilai alamat `i` memang tetap disalin ke parameter `p` milik fungsi (tetap *pass by value* atas alamatnya!).
+2. Tetapi baik `i` maupun salinan alamat `p` kini sama-sama **menunjuk ke kotak memori milik `i` di `main()`**.
+3. Begitu fungsi menulis `*p = *p + 1;`, perubahan langsung mengenai variabel `i` asli di luar fungsi!
+
+```c
+#include <stdio.h>
+
+void increment(int *p)  // Menerima alamat dari suatu int
+{
+    *p = *p + 1;        // Mengubah data di alamat tujuan secara langsung
+}
+
+int main(void)
+{
+    int i = 10;
+
+    printf("Sebelum: i = %d\n", i);  // 10
+    increment(&i);                   // Kirim alamat memori milik i
+    printf("Sesudah: i = %d\n", i);  // 11
+}
+```
+
+Pegangan praktis: kapan pun kamu ingin sebuah fungsi mengubah variabel milik pemanggil—atau mengembalikan lebih dari satu hasil lewat parameter output—kirimkan alamat memorinya dengan `&`.
+
+</TextbookLayer>
+
+## Pointer `NULL` dan Bahaya Dereference Ilegal
+<TextbookLayer sourceRef="ch05-s05" title="Pointer NULL">
+
+Jika sebuah pointer saat ini sengaja belum menunjuk ke variabel mana pun, isi dengan konstanta **`NULL`** (mulai C23 tersedia juga kata kunci `nullptr`):
+
+```c
+int *p = NULL;
+```
+
+`NULL` berfungsi sebagai penanda aman (*sentinel*) bahwa pointer sedang kosong—misalnya dipakai fungsi seperti `malloc()` atau `fopen()` untuk melapor saat gagal.
+
+Namun melakukan *dereference* terhadap pointer `NULL` (misalnya `*p = 12;`) adalah <BehaviorBadge type="ub" /> **undefined behavior** dan di Linux hampir selalu langsung memicu *Segmentation Fault* (`SIGSEGV`) karena alamat `0x0` tidak dipetakan ke memori proses. Biasakan selalu mengecek `if (p != NULL)` sebelum memakai pointer dari luar!
+
+</TextbookLayer>
+
+<CodeMemoryStepper client:visible preset="null-dangling" />
+
+## Jebakan Sintaks Deklarasi & `sizeof` pada Pointer
+<TextbookLayer sourceRef="ch05-s06" title="Sintaks Deklarasi Pointer">
+
+Dalam satu baris deklarasi dengan banyak variabel, simbol **`*` menempel ke masing-masing nama variabel**, bukan ke tipe dasar `int`:
+
+```c
+int *p, q;     // AWAS: p bertipe (int *), sedangkan q HANYA (int) biasa!
+int *a, *b;    // Keduanya bertipe (int *)
+```
+
+Walaupun kamu menulisnya sebagai `int* p, q;` (spasi setelah `*`), bagi compiler C artinya tetap sama: hanya `p` yang menjadi pointer, sedangkan `q` tetap `int`. Karena alasan inilah banyak engineer C memilih menempelkan `*` ke nama variabel (`int *p`).
+
+### Ukuran Memori Pointer vs Data (`sizeof`) (`ch05-s07`)
+
+Jangan samakan ukuran pointernya dengan ukuran data yang ditunjuknya:
+
+```c
+int *p = NULL;
+
+printf("sizeof(int) = %zu byte\n", sizeof(int));  // Umumnya 4 byte (data int)
+printf("sizeof p    = %zu byte\n", sizeof p);     // 8 byte di sistem 64-bit (alamat)
+printf("sizeof *p   = %zu byte\n", sizeof *p);    // 4 byte (ukuran tipe target int!)
+```
+
+Di sistem 64-bit (Linux x86-64/ARM64), **semua pointer** (`char *`, `int *`, `double *`) berukuran **8 byte** karena semua alamat virtual 64-bit panjangnya sama—tidak peduli seberapa besar atau kecil data di alamat tujuannya. Perhatikan juga bentuk `sizeof *p`: sangat sering dipakai di C (terutama bersama `malloc`) karena otomatis mengikuti tipe yang ditunjuk `p` tanpa rawan salah ketik tipe.
+
+</TextbookLayer>
+
+<CommonMistake title="Wild Pointer & Dangling Pointer (Mengembalikan Alamat Variabel Lokal)">
+
+  Menulis `int *p; *p = 10;` tanpa mengarahkan `p` ke variabel yang sah lebih dulu adalah <BehaviorBadge type="ub" />. Karena `p` berisi alamat sampah acak, `*p = 10` bisa memicu *Segmentation Fault* atau merusak data variabel lain secara diam-diam.
+
+  Kesalahan fatal lainnya adalah **dangling pointer**: mengembalikan alamat variabel lokal dari dalam fungsi (`int x = 5; return &x;`). Begitu fungsi `return`, stack frame miliknya hangus, sehingga pointer itu menunjuk ke bekas memori yang sudah tidak valid lagi.
+
+</CommonMistake>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch05-gdb-inspect"
+  title="Inspeksi Pointer, Alamat Memori, dan Byte Little-Endian di GDB"
+  goal="Membuktikan langsung di WSL Ubuntu bahwa pointer p menyimpan alamat x, dan melihat byte memori x berubah dari 0x0a jadi 0x19 setelah *p = 25."
+  filename="pointer_lab.c"
+  steps={[
+    "Buat file pointer_lab.c di ~/belajar-c memakai VS Code.",
+    "Kompilasi pakai flag -g supaya simbol x dan p terbaca oleh debugger GDB.",
+    "Jalankan ./pointer_lab dan bandingkan Alamat x, Isi p, dan Alamat p.",
+    "Eksplorasi lanjutan di GDB: jalankan 'gdb -q ./pointer_lab', ketik 'b 13', 'run', lalu intip 4 byte isi x dengan 'x/4xb &x' sebelum dan sesudah 'next'."
+  ]}
+  starterCode={`#include <stdio.h>\n\nint main(void)\n{\n    int x = 10;\n    int *p = &x;\n\n    printf("Alamat x : %p\\n", (void *)&x);\n    printf("Isi p    : %p\\n", (void *)p);\n    printf("Alamat p : %p\\n", (void *)&p);\n    printf("Sebelum *p = 25 -> x = %d\\n", x);\n\n    *p = 25;\n\n    printf("Sesudah *p = 25 -> x = %d, *p = %d\\n", x, *p);\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -g pointer_lab.c -o pointer_lab"
+  runCommand="./pointer_lab"
+  predictionPrompt="Apakah angka 'Alamat x' sama persis dengan 'Isi p'? Bagaimana dengan 'Alamat p'?"
+  expectedOutput={`Alamat x : 0x7ffd...\nIsi p    : 0x7ffd... (sama persis dengan Alamat x)\nAlamat p : 0x7ffd... (berbeda dari Alamat x!)\nSebelum *p = 25 -> x = 10\nSesudah *p = 25 -> x = 25, *p = 25`}
+  explanation="Isi p identik dengan &x karena p menyimpan alamat x. Namun p sendiri adalah variabel 8-byte tersendiri di stack sehingga ia punya alamat memorinya sendiri (&p) yang berbeda dari &x."
+  explorationQuestions={[
+    "Di GDB, jalankan 'print sizeof(p)' dan 'print sizeof(*p)'. Kenapa ukurannya 8 byte vs 4 byte di mesin 64-bit?",
+    "Jalankan 'x/8xb &p' di GDB lalu baca 8 byte-nya dari kanan ke kiri (little-endian). Cocokkah dengan angka alamat &x?"
+  ]}
+  modificationChallenge="Tambahkan fungsi void tukar(int *a, int *b) untuk menukar isi dua variabel int di main(), lalu uji hasilnya."
+/>
+
+<CodingExercise
+  client:visible
+  title="Latihan Mandiri: Fungsi tukar() Menggunakan Pointer"
+  prompt="Buat program C lengkap dengan fungsi void tukar(int *a, int *b) untuk menukar isi dua variabel int milik main(). Pastikan ada pemeriksaan NULL agar fungsi aman jika diberi pointer NULL."
+  filename="tukar_pointer.c"
+  requirements={[
+    "Tanda tangan fungsi: void tukar(int *a, int *b).",
+    "Di main(), cetak nilai x dan y sebelum memanggil tukar(&x, &y), lalu cetak lagi sesudahnya.",
+    "Tangani kasus a == NULL || b == NULL dengan early return.",
+    "Kompilasi tanpa warning dengan gcc -Wall -Wextra -std=c17 -pedantic."
+  ]}
+  hints={[
+    "Simpan dulu isi *a ke variabel sementara: int tmp = *a;.",
+    "Jangan menulis a = b; di dalam fungsi karena itu hanya menukar salinan pointer lokal—pakai *a dan *b.",
+    "Pasang pengecekan 'if (a == NULL || b == NULL) return;' di baris pertama fungsi."
+  ]}
+  solutionCode={`#include <stdio.h>\n\nvoid tukar(int *a, int *b)\n{\n    if (a == NULL || b == NULL) {\n        return;\n    }\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\nint main(void)\n{\n    int x = 10, y = 25;\n    printf("Sebelum: x = %d, y = %d\\n", x, y);\n    tukar(&x, &y);\n    printf("Sesudah: x = %d, y = %d\\n", x, y);\n    return 0;\n}`}
+  solutionExplanation="Variabel tmp menyimpan isi *a (10), lalu nilai *b (25) disalin ke alamat yang ditunjuk a, dan tmp (10) ditulis ke alamat tujuan b. Pengecekan NULL melindungi dari undefined behavior."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch05-q1-decl"
+  question="Perhatikan deklarasi: int *p, q; — Apa tipe sebenarnya dari p dan q?"
+  options={[
+    {
+      label: "p bertipe int * (pointer ke int), sedangkan q bertipe int biasa.",
+      feedback: "Benar! Di sintaks deklarasi C, simbol * menempel ke nama variabel p, bukan ke tipe dasar int."
+    },
+    {
+      label: "Keduanya bertipe int * (pointer ke int).",
+      feedback: "Salah. Untuk membuat keduanya pointer, kamu harus menulis: int *p, *q;."
+    },
+    {
+      label: "Baris tersebut tidak sah dan gagal dikompilasi.",
+      feedback: "Salah. Kode ini 100% valid menurut standar C, meski memang sering mengecoh."
+    }
+  ]}
+  correctIndex={0}
+/>

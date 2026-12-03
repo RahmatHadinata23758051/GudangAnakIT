@@ -1,0 +1,234 @@
+---
+bookId: "understanding-c"
+chapterId: "ch02"
+chapterNumber: 2
+slug: "02-halo-dunia"
+title: "Halo, Dunia!"
+originalTitle: "Hello, World!"
+sourceFile: "upstream/bgc/src/bgc_part_0200_hello.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian I: Pengantar & Dasar C"
+prerequisites: ["ch00", "ch01"]
+learningObjectives:
+  - "Memahami peran bahasa C sebagai bahasa tingkat rendah yang dekat dengan memori dan perangkat keras."
+  - "Membedah struktur program C minimal: komentar, #include <stdio.h>, fungsi main(), dan printf()."
+  - "Menjalankan alur kompilasi source code C menjadi executable dengan GCC/Clang."
+  - "Membedakan standar bahasa C (C89, C99, C11, C17, C23) serta memilih flag compiler yang aman."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import CompanionLayer from "@/components/learning/CompanionLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import { CodeWalkthrough } from "@/components/learning/CodeWalkthrough";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question={'Ketika kamu menulis printf("Hello, World!\\n");, apakah printf itu keyword bawaan bahasa C seperti if atau return?'}>
+
+  Coba tebak dulu sebelum lanjut. Kalau `printf` memang sudah tertanam di inti bahasa C, kenapa kita tetap harus menuliskan `#include <stdio.h>` di baris paling atas file? Sebentar lagi kita bedah isi program pertamamu baris demi baris.
+
+</OpeningQuestion>
+
+## Posisi Bahasa C di Dunia Pemrograman
+<TextbookLayer sourceRef="ch02-s01" title="Posisi Bahasa C di Dunia Pemrograman">
+
+Hari ini C dikenal sebagai bahasa tingkat rendah (*low-level language*). Saat pertama kali lahir di tahun 1972 oleh Dennis Ritchie di Bell Labs, C justru terobosan besar karena membebaskan programmer dari keharusan menulis kode [assembly](https://en.wikipedia.org/wiki/Assembly_language) mentah untuk setiap arsitektur mesin yang berbeda.
+
+Dibandingkan bahasa modern seperti Python, Go, atau Rust, C terasa jauh lebih minimalis: tidak ada *garbage collector*, tidak ada tipe string dinamis bawaan, dan tidak ada pengaman otomatis saat kamu mengakses memori di luar batas. C sanggup melakukan hampir apa saja di komputer, tapi seluruh tanggung jawab ketelitiannya ada di tanganmu.
+
+Justru karena karakter minimalis itu, C masih sangat relevan dipelajari hari ini untuk dua alasan utama:
+
+- **Jendela langsung ke cara kerja mesin**: C menyentuh [*bare metal*](https://en.wikipedia.org/wiki/Bare_machine) tanpa lapisan abstraksi tebal. Saat belajar C, kamu ikut belajar bagaimana program mengatur memori, kenapa bug korupsi memori bisa terjadi, dan apa yang sebenarnya dilakukan CPU. Programmu bakal sesekali *crash* saat salah memegang memori—dan memahami penyebab crash itu adalah inti pembelajaran systems programming.
+- **Fondasi sistem dan bahasa lain**: Sistem operasi seperti Linux, interpreter Python (CPython), database seperti SQLite dan PostgreSQL, hingga firmware [sistem benam (*embedded systems*)](https://en.wikipedia.org/wiki/Embedded_system) tetap dibangun di atas C (meski [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language)) kini makin banyak dipakai di ranah serupa). Selain itu, sintaks C menginspirasi Java, JavaScript, Go, Swift, dan C#, sehingga bagian dasarnya akan terasa familier—dengan satu pembeda besar yang sering jadi batu sandungan: **pointer**.
+
+Begitu konsep *pointer* benar-benar "klik" di kepalamu, hampir seluruh bagian lain bahasa C akan terasa jauh lebih sederhana dan masuk akal.
+
+</TextbookLayer>
+
+## Program Pertama: `hello.c`
+<TextbookLayer sourceRef="ch02-s02" title="Program Pertama: hello.c">
+
+Berikut adalah program C paling ringkas yang biasa dipakai sebagai titik awal belajar:
+
+```c
+/* Program C pertama */
+
+#include <stdio.h>
+
+int main(void)
+{
+    printf("Hello, World!\n");  // Mencetak teks ke terminal
+}
+```
+
+Mari kita bedah keempat komponen di dalamnya tanpa bertele-tele:
+
+1. **Komentar (`/* ... */` dan `//`)**: Semua teks di dalam `/* ... */` (bisa banyak baris) maupun setelah `//` sampai akhir baris akan dibuang total sebelum kode dikompilasi. Gunanya murni catatan untuk manusia agar saat kamu membuka lagi kode ini enam bulan ke depan, kamu masih paham maksud logikanya.
+2. **`#include <stdio.h>`**: Baris yang diawali tanda `#` diproses oleh **C Preprocessor** *sebelum* compiler bekerja. Perintah `#include` menyuruh preprocessor menyalin isi file header `<stdio.h>` (*Standard Input/Output*) masuk ke file kita. Di dalam `<stdio.h>` tersimpan deklarasi fungsi-fungsi I/O standar seperti `printf()`. Tanpa baris ini, compiler tidak kenal fungsi `printf` dan akan memunculkan error atau warning.
+3. **`int main(void)`**: Setiap program C yang berjalan di atas sistem operasi harus memiliki satu fungsi bernama `main`. Saat program dieksekusi, sistem operasi pada akhirnya melompat masuk ke `main()` terlebih dahulu. Tanda kurung kurawal `{` dan `}` membatasi isi blok fungsi ini. Saat eksekusi mencapai `}` di akhir `main()`, program selesai (*exit*).
+4. **`printf("Hello, World!\n");`**: Di dalam `main()`, kita memanggil fungsi `printf()` dan menutup pernyataan dengan titik koma (`;`) sebagai penanda akhir *statement* di C. Teks di antara tanda petik ganda disebut *string literal*. Simbol `\n` di ujungnya adalah *escape sequence* untuk karakter baris baru (*newline*, ASCII `10`) supaya kursor terminal turun ke baris berikutnya—seperti menekan `Enter`.
+
+<SourceFootnote id="ch02-fn001" label="Catatan Teknis">
+
+Jika kamu ingin tahu fungsi lain butuh header apa di Linux/WSL, jalankan `man 3 nama_fungsi` (misalnya `man 3 printf`). Bagian paling atas halaman manual selalu mencantumkan baris `#include` yang dibutuhkan. Secara teknis, header file berisi deklarasi prototipe fungsi dan makro, sedangkan kode mesin implementasi `printf()` sendiri nanti disambungkan oleh *linker* dari pustaka `libc`.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<CodeWalkthrough
+  client:visible
+  title="Bedah Baris demi Baris: hello.c"
+  lines={[
+    { lineNumber: 1, code: "/* Program C pertama */", note: "Komentar blok /* ... */ dibuang seluruhnya di tahap awal sebelum kompilasi; tidak ikut masuk ke file executable." },
+    { lineNumber: 2, code: "" },
+    { lineNumber: 3, code: "#include <stdio.h>", note: "Arahan Preprocessor. Isi deklarasi header stdio.h disalin masuk ke translation unit supaya compiler mengenal fungsi printf()." },
+    { lineNumber: 4, code: "" },
+    { lineNumber: 5, code: "int main(void)", note: "Titik masuk standar program C (hosted environment). 'int' adalah tipe kode status exit ke OS, sedangkan 'void' menegaskan main() tidak mengambil argumen di program ini." },
+    { lineNumber: 6, code: "{", note: "Awal blok tubuh fungsi main()." },
+    { lineNumber: 7, code: '    printf("Hello, World!\\n");', note: "Memanggil fungsi pustaka printf() dengan argumen string literal plus newline (\\n) dan diakhiri titik koma (;)." },
+    { lineNumber: 8, code: "}", note: "Mulai C99 ke atas, mencapai akhir main() tanpa return eksplisit otomatis mengembalikan status 0 (sukses) ke OS." }
+  ]}
+/>
+
+## Bagaimana Source Code Menjadi Program (*Kompilasi*)
+<TextbookLayer sourceRef="ch02-s03" title="Proses Kompilasi">
+
+Kalau sebelumnya kamu memakai Python atau JavaScript, kamu terbiasa langsung menjalankan file teks dengan `python main.py` atau `node index.js`. Di sana ada *runtime/interpreter* yang menerjemahkan kode setiap kali dijalankan.
+
+Di C, alurnya berbeda. Source code C (`hello.c`) harus melalui **kompilasi** terlebih dahulu untuk diterjemahkan oleh **compiler** menjadi **kode mesin** (*machine code*) biner yang dipahami langsung oleh CPU target (seperti x86-64 atau ARM64). Karena langsung berupa instruksi mesin asli tanpa mesin virtual di tengahnya, program C berjalan sangat cepat sekaligus ringan memori.
+
+</TextbookLayer>
+
+## Build dengan `gcc`, `clang`, dan IDE
+<TextbookLayer sourceRef="ch02-s04" title="Build dengan GCC di Terminal">
+
+Di Linux dan WSL Ubuntu, simpan kode di file `hello.c`, lalu kompilasi dari terminal dengan perintah:
+
+```bash
+gcc -o hello hello.c
+```
+
+Flag `-o hello` memberi tahu `gcc` untuk menamai file hasil *executable*-nya sebagai `hello` (kalau `-o` tidak ditulis, compiler Unix tradisional otomatis memakai nama default legendari: `a.out`). Setelah berhasil dikompilasi, jalankan program dengan mengetik:
+
+```bash
+./hello
+```
+
+Output di terminal:
+
+```text
+Hello, World!
+```
+
+Kalau nanti proyekmu sudah dipecah menjadi beberapa file `.c`, kamu tinggal mendaftarkan semuanya sekaligus agar digabung oleh compiler dan linker menjadi satu executable:
+
+```bash
+gcc -o game ui.c characters.c npc.c items.c
+```
+
+</TextbookLayer>
+
+### Menggunakan `clang` di macOS / Linux
+<TextbookLayer sourceRef="ch02-s05" title="Menggunakan clang">
+
+Di macOS, compiler bawaannya adalah `clang` (meski Apple menyediakan alias perintah `gcc` yang diarahkan ke `clang`). Baik di Linux maupun macOS, flag dasar seperti `-o`, `-Wall`, `-Wextra`, dan `-std=...` berlaku serupa di keduanya.
+
+</TextbookLayer>
+
+### Build lewat IDE (VS Code / Visual Studio / Xcode)
+<TextbookLayer sourceRef="ch02-s06" title="Build lewat IDE">
+
+IDE seperti **VS Code** (`F5` dengan ekstensi C/C++), **Visual Studio** (`Ctrl+F7` / `Ctrl+F5`), maupun **Xcode** (`Cmd+B` / `Cmd+R`) memang bisa menyembunyikan perintah terminal di balik tombol Play. Meski begitu, biasakan tetap mengompilasi lewat terminal WSL di bab-bab awal supaya kamu benar-benar mengerti flag compiler, pesan error linker, dan cara kerja toolchain dari dekat.
+
+</TextbookLayer>
+
+## Mengenal Versi Standar Bahasa C
+<TextbookLayer sourceRef="ch02-s07" title="Versi Standar Bahasa C">
+
+Bahasa C mengalami beberapa revisi standar resmi sejak kelahirannya. Penamaannya biasanya merujuk pada tahun rilis spesifikasinya:
+
+| Standar | Ringkasan Sejarah & Fitur Kunci |
+|---|---|
+| **K&amp;R C** (1978) | Edisi asli rancangan Dennis Ritchie &amp; Brian Kernighan. Sintaks definisi fungsinya terlihat sangat tua dan sudah jarang ditemui kecuali di kode warisan lama. |
+| **C89 / ANSI C / C90** | Standar resmi pertama (dirilis ANSI pada 1989 lalu diadopsi ISO pada 1990). Menjadi fondasi konsistensi bahasa C modern. |
+| **C95** | Pembaruan minor dari C90 yang menambahkan dukungan karakter lebar (*wide characters*). |
+| **C99** | Pembaruan besar: memperkenalkan komentar satu baris `//`, deklarasi variabel di mana saja dalam blok, `<stdint.h>`, `<stdbool.h>`, serta VLA. |
+| **C11** | Memperkenalkan pustaka *multithreading* (`<threads.h>`), operasi atomik (`<stdatomic.h>`), Unicode (`char16_t`/`char32_t`), dan `_Generic`. |
+| **C17 / C18** | Perbaikan bug dan klarifikasi teknis terhadap standar C11 tanpa fitur besar baru. |
+| **C23** | Standar terbaru: menambahkan `nullptr`, kata kunci `bool`/`true`/`false` bawaan, literal biner `0b...`, `constexpr`, dan `#embed`. |
+
+Kamu bisa memilih standar mana yang dipakai GCC lewat flag `-std=`, lalu menambah `-Wall -Wextra -pedantic` agar compiler langsung menegur kesalahan kecil atau ekstensi non-standar:
+
+```bash
+gcc -Wall -Wextra -std=c17 -pedantic -o hello hello.c
+```
+
+Jika GCC di Ubuntu/WSL kamu sudah versi 14 ke atas, kamu bisa langsung memakai `-std=c23`. Untuk kompatibilitas luas di berbagai distro Ubuntu (GCC 11–13), contoh-contoh di buku ini diverifikasi dengan `-std=c17`, dan fitur baru C23 akan ditandai secara eksplisit.
+
+</TextbookLayer>
+
+<UnderTheHood title="Apa yang Terjadi Saat Kamu Menjalankan ./hello di Linux?" assumptions="Linux x86-64 (WSL Ubuntu), GCC, glibc">
+
+Ketika kamu menekan Enter pada `./hello`, shell memanggil *system call* `fork()` dan `execve()` ke kernel Linux. Kernel membaca header file executable ELF `hello`, memetakan segmen kode mesin ke *virtual memory* proses baru, memuat pustaka dinamis `libc.so.6` (tempat kode `printf` berada), lalu memanggil kode *startup* C runtime (`_start`) sebelum akhirnya masuk ke `main()` milikmu.
+
+</UnderTheHood>
+
+<CommonMistake title="Mengetik hello Tanpa ./ atau Mematikan Warning">
+
+Di Linux dan WSL, mengetik `hello` tanpa awalan `./` akan ditolak (`command not found`) karena shell hanya mencari executable di folder yang terdaftar di variabel `$PATH`—dan folder aktif saat ini (`.`) sengaja dikecualikan demi keamanan.
+
+Selain itu, biasakan memasang `-Wall -Wextra` sejak hari pertama. Bahasa C mengizinkan banyak hal berbahaya lolos kompilasi tanpa error keras bila peringatan compiler dimatikan.
+
+</CommonMistake>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch02-hello"
+  title="Menulis, Mengompilasi, dan Mengintip Hasil Preprocessor Program hello.c"
+  goal="Menjalankan program C pertama di WSL Ubuntu dan membuktikan bahwa #include <stdio.h> benar-benar menyisipkan deklarasi pustaka ke dalam kode sebelum kompilasi."
+  filename="hello.c"
+  steps={[
+    "Masuk ke folder kerja ~/belajar-c di terminal WSL Ubuntu.",
+    "Buat file hello.c lewat VS Code (code hello.c) lalu salin kode di bawah ini.",
+    "Kompilasi pakai flag warning lengkap (-Wall -Wextra).",
+    "Jalankan ./hello, lalu cek exit code program dengan echo $?.",
+    "Eksplorasi tambahan: jalankan gcc -E hello.c | tail -n 20 untuk mengintip output asli preprocessor."
+  ]}
+  starterCode={`/* Program C pertama */\n\n#include <stdio.h>\n\nint main(void)\n{\n    printf("Hello, World!\\n");\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -pedantic -g hello.c -o hello"
+  runCommand={'./hello && echo "Exit code: $?"'}
+  predictionPrompt="Selain teks 'Hello, World!', angka apa yang akan dicetak echo $? setelah ./hello selesai jalan meskipun kita tidak menulis return 0;?"
+  expectedOutput={`Hello, World!\nExit code: 0`}
+  explanation="Sejak standar C99 ke atas, saat eksekusi mencapai kurung kurawal penutup main() tanpa pernyataan return, program otomatis mengembalikan 0 (tanda sukses) ke sistem operasi."
+  explorationQuestions={[
+    "Bandingkan ukuran file 'hello' dan 'hello.c' dengan ls -lh. Kenapa file executable-nya jauh lebih besar padahal isi C-nya cuma 7 baris?",
+    "Pesan warning/error apa yang muncul jika baris #include <stdio.h> kamu hapus lalu kompilasi ulang?"
+  ]}
+  modificationChallenge="Ubah string di printf agar mencetak dua baris sekaligus menggunakan dua \\n, lalu coba tambahkan return 42; di akhir main() dan cek nilainya dengan echo $?."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch02-q1-include"
+  question="Apa fungsi baris #include <stdio.h> saat kamu mengompilasi hello.c?"
+  options={[
+    {
+      label: "Menyuruh preprocessor menyalin isi deklarasi header stdio.h ke dalam kode sebelum compiler mulai bekerja.",
+      feedback: "Tepat! Preprocessor menyisipkan teks deklarasi stdio.h (termasuk prototipe printf) ke translation unit sebelum fase kompilasi berjalan."
+    },
+    {
+      label: "Langsung menjalankan fungsi printf() pada saat file dikompilasi.",
+      feedback: "Belum tepat. printf() baru dieksekusi saat program dijalankan (runtime), dan implementasinya disambungkan oleh linker."
+    },
+    {
+      label: "Menyuruh compiler mengubah komentar /* ... */ menjadi kode mesin.",
+      feedback: "Salah. Komentar dibuang total sebelum tahap kompilasi dan tidak pernah menjadi kode mesin."
+    }
+  ]}
+  correctIndex={0}
+/>

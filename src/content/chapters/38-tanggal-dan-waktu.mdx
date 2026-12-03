@@ -1,0 +1,227 @@
+---
+bookId: "understanding-c"
+chapterId: "ch38"
+chapterNumber: 38
+slug: "38-tanggal-dan-waktu"
+title: "Tanggal dan Waktu (`<time.h>`)"
+originalTitle: "Date and Time Functionality"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_3300_time.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch08", "ch10"]
+learningObjectives:
+  - "Membedakan UTC dan waktu lokal serta kapan masing-masing tepat digunakan."
+  - "Menguasai dua tipe waktu utama <time.h>: time_t (timestamp/calendar time) dan struct tm (broken-down time)."
+  - "Mengonversi bolak-balik antara time_t dan struct tm dengan localtime(), gmtime(), dan mktime()."
+  - "Memformat waktu dengan strftime(), membaca resolusi nanodetik timespec_get(), dan menghitung selisih waktu lewat difftime()."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Kenapa field tm_mon di struct tm mulai dari 0..11 tapi tm_mday justru mulai dari 1..31—dan mengapa memanggil localtime() dan gmtime() di dalam satu printf() bisa membuat kedua jam yang tercetak kembar identik?!"
+/>
+
+<TextbookLayer sourceRef="ch38-intro" title="Prinsip Emas Pemrograman Waktu">
+
+Aturan terpenting saat berurusan dengan tanggal dan zona waktu: **jangan pernah menulis ulang logika tahun kabisat, panjang bulan, atau aturan Daylight Saving Time (DST) sendiri dari nol.** Selalu gunakan `<time.h>` atau pustaka zona waktu teruji (*tzdb*), karena perhitungan kalender penuh dengan pengecualian historis yang menjebak.
+
+</TextbookLayer>
+
+## UTC, GMT, dan Waktu Lokal
+<TextbookLayer sourceRef="ch38-s01" title="Kapan Menyimpan UTC vs Waktu Lokal">
+
+- **UTC (*Coordinated Universal Time*)**: patokan jam atomik global tunggal tanpa pergeseran musiman; pada detik yang sama, jam UTC identik di seluruh dunia. (Di fungsi C jadul seperti `gmtime()`, istilah **GMT** dipakai merujuk ke waktu universal UTC ini.)
+- **Local time**: waktu setempat dengan offset zona waktu (mis. WIB = `UTC+0700`).
+
+<SourceFootnote id="ch38-fn001 ch38-fn002" label="Catatan Istilah UTC vs GMT">
+
+Secara teknis GMT adalah nama zona waktu historis yang bisa bergeser ke BST saat musim panas Inggris, sedangkan UTC murni tidak pernah berubah. Dalam penamaan fungsi C (`gmtime()`), yang dimaksud selalu adalah UTC.
+
+</SourceFootnote>
+
+Kaidah desain sistem: simpan **satu titik kejadian masa lalu/masa nyata** (timestamp log, transaksi database) dalam **UTC**; gunakan **waktu lokal** hanya untuk tampilan ke pengguna atau jadwal yang terikat jam dinding setempat (alarm harian jam 07.00).
+
+</TextbookLayer>
+
+## Tipe Data di `<time.h>`: `time_t` dan `struct tm`
+<TextbookLayer sourceRef="ch38-s02" title="Timestamp Kalender vs Waktu Terpecah">
+
+<SourceFootnote id="ch38-fn003" label="Tipe Waktu Lain di <time.h>">
+
+Selain `time_t` dan `struct tm`, `<time.h>` juga mendefinisikan `clock_t` dan `struct timespec` (dibahas di bagian resolusi tinggi di bawah).
+
+</SourceFootnote>
+
+1. **`time_t`**: tipe aritmetika untuk *calendar time*. Di sistem POSIX/Linux dan Windows modern, isinya berupa jumlah detik bertanda sejak **Unix Epoch** (`1 Januari 1970 00:00:00 UTC`); angka negatif menandakan sebelum 1970.
+2. **`struct tm`**: waktu yang sudah dipecah ke komponen kalender (*broken-down time*):
+
+```c
+struct tm {
+    int tm_sec;   // detik [0, 60]
+    int tm_min;   // menit [0, 59]
+    int tm_hour;  // jam [0, 23]
+    int tm_mday;  // tanggal [1, 31]  <-- DIMULAI DARI 1!
+    int tm_mon;   // bulan sejak Januari [0, 11] <-- DIMULAI DARI 0!
+    int tm_year;  // tahun SEJAK 1900 (tahun 2026 => 126)
+    int tm_wday;  // hari sejak Minggu [0, 6]
+    int tm_yday;  // hari ke-sekian sejak 1 Jan [0, 365]
+    int tm_isdst; // flag DST (>0 aktif, 0 tidak, <0 biar sistem yang cek)
+};
+```
+
+</TextbookLayer>
+
+## Mengambil Waktu Sekarang & Konversi Bolak-Balik
+<TextbookLayer sourceRef="ch38-s03" title="time() dan ctime()">
+
+Ambil waktu saat ini dengan `time_t now = time(NULL);` (atau `time(&now);`). Untuk mencetak `time_t` cepat dalam format string tetap (berakhiran `\n`), panggil `ctime(&now)`. Untuk kontrol penuh, konversikan dulu ke `struct tm`.
+
+</TextbookLayer>
+
+### `time_t` ke `struct tm`: `localtime()` & `gmtime()`
+<TextbookLayer sourceRef="ch38-s04" title="Memecah Timestamp ke Waktu Lokal atau UTC">
+
+- `localtime(&now)` -> menghasilkan `struct tm *` dalam zona waktu lokal.
+- `gmtime(&now)` -> menghasilkan `struct tm *` dalam UTC.
+- `asctime(tm_ptr)` -> memformat `struct tm *` menjadi string tetap gaya `ctime()`.
+
+<CommonMistake title="Bahaya Buffer Statik Bersama di localtime(), gmtime(), dan ctime()">
+
+Keempat fungsi di atas (`localtime`, `gmtime`, `ctime`, `asctime`) mengembalikan pointer ke **satu objek statik internal bersama**! Memanggil `printf("%s %s", asctime(localtime(&t)), asctime(gmtime(&t)));` akan menimpa buffer yang sama sebelum dicetak—sehingga hasilnya kembar identik (sekaligus tidak thread-safe!). Selalu salin langsung hasilnya (`struct tm copy = *localtime(&now);`) atau gunakan varian thread-safe POSIX (`localtime_r` / `gmtime_r`).
+
+</CommonMistake>
+
+</TextbookLayer>
+
+### `struct tm` ke `time_t`: `mktime()`
+<TextbookLayer sourceRef="ch38-s05" title="Menghitung Timestamp dan Menormalisasi Tanggal">
+
+`mktime(&tm_lokal)` mengonversi `struct tm` (yang selalu diasumsikan **waktu lokal**) menjadi `time_t`, sekaligus otomatis mengisi `tm_wday`, `tm_yday`, dan meluruskan overflow tanggal (mis. 32 Januari menjadi 1 Februari). Selalu set `.tm_isdst = -1` agar sistem mendeteksi DST otomatis. *(Untuk mengonversi `struct tm` UTC ke `time_t`, standar C tidak menyediakan fungsi bawaan; gunakan ekstensi Linux `timegm()` atau Windows `_mkgmtime()`.)*
+
+</TextbookLayer>
+
+## Pemformatan Fleksibel: `strftime()`
+<TextbookLayer sourceRef="ch38-s06" title="Membangun Format Tanggal ISO-8601 dan Kustom">
+
+Anggap `strftime(buf, sizeof buf, fmt, &tm_val)` sebagai `sprintf()` khusus tanggal/waktu:
+
+```c
+char s[64];
+time_t now = time(NULL);
+struct tm lokal = *localtime(&now);
+
+strftime(s, sizeof s, "%FT%T%z (%A)", &lokal); // Contoh: 2026-12-03T19:15:00+0700 (Thursday)
+puts(s);
+```
+
+</TextbookLayer>
+
+## Resolusi Nanodetik: `timespec_get()` (C11)
+<TextbookLayer sourceRef="ch38-s07" title="struct timespec dan TIME_UTC">
+
+Sejak C11, gunakan `timespec_get(&ts, TIME_UTC)` untuk mendapat waktu Epoch beserta pecahan nanodetiknya di `struct timespec` (`time_t tv_sec` dan `long tv_nsec`, `0..999999999`)—yang juga dipakai oleh fungsi tidur/timeout di `<threads.h>`.
+
+</TextbookLayer>
+
+## Menghitung Selisih Waktu: `difftime()`
+<TextbookLayer sourceRef="ch38-s08" title="Menghitung Selisih Detik Secara Portabel">
+
+Secara standar C, representasi `time_t` boleh bukan detik linear di platform eksotis—jadi untuk menghitung selisih `(t2 - t1)` dalam satuan `double` detik secara 100% portabel, gunakan **`difftime(t2, t1)`**.
+
+<SourceFootnote id="ch38-fn004" label="POSIX time_t vs difftime()">
+
+Di POSIX/Linux, `time_t` dijamin berupa integer detik sejak Epoch sehingga pengurangan langsung aman di Linux, namun `difftime()` menjamin portabilitas ke semua lingkungan C.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Mengapa Benchmark Kecepatan CPU Tidak Boleh Memakai time() atau TIME_UTC?"
+  assumptions="POSIX clock_gettime(CLOCK_MONOTONIC) vs sinkronisasi jam NTP"
+>
+
+Jam dinding sistem (`time()` atau `TIME_UTC`) bisa tiba-tiba melompat maju atau **mundur** saat OS menyinkronkan jam dengan server NTP (*Network Time Protocol*)! Untuk mengukur durasi eksekusi kode (*benchmarking*), di standar C tersedia `clock()` (waktu CPU), dan di Linux/POSIX selalu gunakan **`clock_gettime(CLOCK_MONOTONIC, &ts)`** yang dijamin terus maju monoton dan kebal koreksi jam sistem.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch38-time"
+  title="Menguji mktime(), strftime(), dan Jebakan Static Buffer localtime()/gmtime()"
+  goal="Menghitung tanggal historis dengan mktime(), memformat ISO-8601 lewat strftime(), serta langsung menyalin struct tm supaya localtime dan gmtime tidak saling menimpa."
+  filename="uji_waktu.c"
+  steps={[
+    "Buat berkas uji_waktu.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan untuk melihat hari tanggal target sekaligus perbandingan waktu lokal vs UTC secara aman."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <time.h>
+
+int main(void)
+{
+    /* Tanggal target: 17 Agustus 1945 pukul 10:00:00 waktu lokal */
+    struct tm t_proklamasi = {
+        .tm_year = 1945 - 1900,
+        .tm_mon  = 8 - 1,      /* Agustus = indeks 7 */
+        .tm_mday = 17,
+        .tm_hour = 10,
+        .tm_min  = 0,
+        .tm_sec  = 0,
+        .tm_isdst = -1
+    };
+
+    time_t epoch_target = mktime(&t_proklamasi);
+    char buf[64];
+    strftime(buf, sizeof buf, "%A, %d %B %Y (%F %T)", &t_proklamasi);
+    printf("Target: %s (epoch = %ld)\\n", buf, (long)epoch_target);
+
+    /* Salin struct *langsung* sebelum memanggil fungsi konversi lain! */
+    time_t now = time(NULL);
+    struct tm local_copy = *localtime(&now);
+    struct tm utc_copy   = *gmtime(&now);
+
+    char buf_loc[64], buf_utc[64];
+    strftime(buf_loc, sizeof buf_loc, "%FT%T%z", &local_copy);
+    strftime(buf_utc, sizeof buf_utc, "%FT%TZ", &utc_copy);
+    printf("Sekarang Lokal: %s\\n", buf_loc);
+    printf("Sekarang UTC  : %s\\n", buf_utc);
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_waktu.c -o uji_waktu"
+  runCommand="./uji_waktu"
+  predictionPrompt="Mengapa untuk mengisi .tm_mon bulan Agustus kita menulis 8 - 1 (= 7) dan bukan angka 8 langsung?"
+  expectedOutput={`Target: Friday, 17 August 1945 (1945-08-17 10:00:00) (epoch = ...)
+Sekarang Lokal: ...
+Sekarang UTC  : ...`}
+  explanation="Di struct tm, tm_mon adalah bulan sejak Januari bernomor 0..11 (Jan=0, Agt=7), sedangkan tm_year jumlah tahun sejak 1900. Langsung menyalin *localtime(&now) sebelum memanggil gmtime(&now) mencegah buffer statik internalnya saling menimpa."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch38-q1-struct-tm"
+  question="Kamu ingin menyimpan tanggal 1 Januari 2026 ke dalam struct tm. Berapa nilai yang benar untuk tm_year, tm_mon, dan tm_mday?"
+  options={[
+    {
+      label: "tm_year = 126, tm_mon = 0, tm_mday = 1",
+      feedback: "Benar! 2026 - 1900 = 126, Januari = 0 (berbasis nol), dan tm_mday = 1 (berbasis satu)."
+    },
+    {
+      label: "tm_year = 2026, tm_mon = 1, tm_mday = 1",
+      feedback: "Salah. tm_year dihitung sejak 1900 (jika diisi 2026 jadinya tahun 3926!) dan Januari adalah bulan ke-0."
+    },
+    {
+      label: "tm_year = 126, tm_mon = 0, tm_mday = 0",
+      feedback: "Salah. Berbeda dengan tm_mon, tm_mday (tanggal) mulai dari 1, bukan 0."
+    }
+  ]}
+  correctIndex={0}
+/>

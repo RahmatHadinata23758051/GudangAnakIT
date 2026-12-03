@@ -1,0 +1,230 @@
+---
+bookId: "understanding-c"
+chapterId: "ch07"
+chapterNumber: 7
+slug: "07-string"
+title: "String"
+originalTitle: "Strings"
+sourceFile: "upstream/bgc/src/bgc_part_0600_strings.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch06"]
+learningObjectives:
+  - "Memahami bahwa string di C adalah deretan char di memori yang diakhiri byte NUL ('\\0')."
+  - "Membedakan char *s = \"Hello\" (pointer ke string literal read-only) dengan char t[] = \"Hello\" (salinan array yang dapat dimodifikasi)."
+  - "Menghitung panjang string dengan strlen() serta memahami mengapa menyalin string membutuhkan strcpy() dan bukan operator =."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion question={`Kenapa menulis char *s = "Halo"; s[0] = 'K'; bikin program crash, sedangkan char s[] = "Halo"; s[0] = 'K'; jalan mulus?`}>
+
+  Ingat kembali peta memori proses di Bab 0: ada segmen `.rodata` (*read-only data*) dan ada `Stack`. Perhatikan perbedaan kedua cara deklarasi tersebut di bagian Inisialisasi String di bawah ini.
+
+</OpeningQuestion>
+
+## Bagaimana String Bekerja di Bahasa C?
+<TextbookLayer sourceRef="ch07-s00" title="Konsep String di C">
+
+Berbeda dari Python, Java, atau JavaScript, bahasa C **tidak memiliki tipe `string` khusus**. Di C, sebuah string hanyalah **deretan `char` berurutan di memori** yang diakhiri oleh satu byte nol (`'\0'`). Karena itu, semua manipulasi string di C bertumpu langsung pada konsep **array** dan **pointer** yang sudah kita pelajari.
+
+</TextbookLayer>
+
+## String Literal (`ch07-s01`)
+<TextbookLayer sourceRef="ch07-s01" title="String Literals">
+
+*String literal* adalah teks yang diapit tanda petik ganda (`"`), berbeda dengan satu karakter tunggal yang diapit petik tunggal (`'`):
+
+```c
+"Halo, dunia!\n"
+"Ini teks biasa."
+"Dia berkata, \"Halo!\""
+```
+
+Jika kamu perlu menulis tanda petik ganda atau karakter khusus di dalam string literal, awali dengan backslash (`\`)—disebut *escape sequence*—misalnya `\"` untuk petik ganda, `\\` untuk backslash sendiri, dan `\n` untuk baris baru.
+
+</TextbookLayer>
+
+## Variabel String: `char *` vs Array `char[]`
+<TextbookLayer sourceRef="ch07-s02" title="Variabel String (char *)">
+
+Untuk menampung dan mencetak teks dengan `%s`, kamu bisa menyimpan alamat awal string ke pointer `char *`:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    const char *s = "Halo, dunia!";
+    printf("%s\n", s);  // Mencetak seluruh string sampai bertemu '\0'
+}
+```
+
+Variabel `s` bukan menyimpan seluruh huruf, melainkan hanya **alamat byte pertama** (karakter `'H'`).
+
+Kamu juga bisa menyimpan string sebagai **array `char`** (`ch07-s03`), di mana compiler menghitung kapasitasnya otomatis kalau kurung sikunya dikosongkan:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    char s[] = "Halo, dunia!";
+
+    for (int i = 0; i < 12; i++) {
+        printf("%c", s[i]);  // %c untuk mencetak 1 karakter
+    }
+    putchar('\n');
+}
+```
+
+Menariknya, indeks `s[i]` juga bekerja mulus walaupun `s` dideklarasikan sebagai `char *`—karena notasi array di C pada dasarnya adalah aritmetika pointer.
+
+</TextbookLayer>
+
+## Perbedaan Kritis: `char *s` vs `char t[]`
+<TextbookLayer sourceRef="ch07-s04" title="Inisialisasi String: Read-Only vs Mutable">
+
+Meski terlihat mirip, dua baris ini punya nasib memori yang bertolak belakang:
+
+```c
+char *s  = "Halo";  // s menunjuk ke string literal di memori READ-ONLY!
+char t[] = "Halo";  // t adalah array lokal di STACK berisi salinan karakter!
+```
+
+1. **Pada `char *s = "Halo";`**: teks `"Halo"` ditaruh compiler di area memori *read-only* (`.rodata`), dan `s` hanya memegang alamatnya. Mencoba mengubahnya (`s[0] = 'K';`) adalah <BehaviorBadge type="ub" /> **undefined behavior** dan hampir pasti langsung memicu crash (*Segmentation Fault*). Biasakan menambahkan `const` (`const char *s = "Halo";`) agar compiler mencegah modifikasi sejak tahap kompilasi.
+2. **Pada `char t[] = "Halo";`**: teks `"Halo"` berfungsi sebagai *initializer* yang menyalin huruf `'H'`, `'a'`, `'l'`, `'o'`, `'\0'` ke dalam array stack `t`. Karena itu milik array di stack sendiri, mengubah `t[0] = 'K';` **100% aman dan sah**.
+
+</TextbookLayer>
+
+<UnderTheHood title="Kenapa Mengubah String Literal Memicu Segmentation Fault di Linux?" assumptions="Linux x86-64, ELF binary, MMU">
+
+String literal ditaruh compiler di segmen `.rodata` (*read-only data*) pada berkas executable ELF. Saat kernel Linux memetakan segmen itu ke virtual memory proses, Page Table di MMU hanya memberi izin baca (`R--`) tanpa izin tulis. Begitu kode nekat menulis lewat `s[0] = 'K'`, hardware CPU langsung memicu *page fault* dan kernel mematikan proses dengan sinyal `SIGSEGV`.
+
+</UnderTheHood>
+
+## Panjang String & Terminator NUL (`'\0'`)
+<TextbookLayer sourceRef="ch07-s05" title="Menghitung Panjang String">
+
+Di C, tidak ada metadata panjang string yang tersimpan di belakang layar. Sebagai gantinya, standar C memakai **konvensi terminator NUL** (`ch07-s06`):
+
+**Sebuah string di C dianggap berakhir tepat ketika ditemukan byte bernilai `0` (karakter `'\0'` atau `NUL`, beda dari pointer `NULL`).**
+
+Setiap kali kamu menulis `"Halo"`, compiler diam-diam menambahkan satu byte `'\0'` di belakang `'o'`, sehingga di memori isinya ada **5 byte**: `'H'`, `'a'`, `'l'`, `'o'`, `'\0'`.
+
+<SourceFootnote id="ch07-fn001" label="Catatan: Byte vs Karakter UTF-8">
+
+Fungsi standar `strlen()` dari `<string.h>` menghitung jumlah **byte** sebelum `'\0'` (mengembalikan tipe `size_t`, dicetak dengan `%zu`). Untuk teks ASCII, 1 karakter = 1 byte; namun untuk teks Unicode UTF-8 (misalnya huruf beraksen atau emoji), 1 karakter visual bisa memakai 2–4 byte.
+
+</SourceFootnote>
+
+Cara kerja `strlen()` di balik layar sesederhana menelusuri `char` demi `char` sampai bertemu `'\0'`:
+
+```c
+#include <stdio.h>
+#include <string.h>
+
+size_t panjang_manual(const char *s)
+{
+    size_t count = 0;
+    while (s[count] != '\0') {
+        count++;
+    }
+    return count;
+}
+
+int main(void)
+{
+    const char *teks = "Halo, dunia!";
+    printf("strlen         : %zu byte\n", strlen(teks));
+    printf("panjang_manual : %zu byte\n", panjang_manual(teks));
+}
+```
+
+</TextbookLayer>
+
+## Menyalin String (`strcpy` vs `=`)
+<TextbookLayer sourceRef="ch07-s07" title="Menyalin String Secara Benar">
+
+Kamu **tidak bisa** menyalin isi string memakai operator `=`:
+
+```c
+char s[] = "Halo, dunia!";
+char *t = s;   // SALAH JIKA INGIN MENYALIN ISI: t cuma menunjuk ke array s yang sama!
+t[0] = 'K';    // Mengubah t ikut mengubah s!
+```
+
+Untuk benar-benar membuat salinan terpisah di buffer lain, seluruh byte (termasuk terminator `'\0'`) harus disalin satu per satu ke array tujuan yang kapasitasnya cukup besar (`minimal strlen(s) + 1` byte!). Pustaka `<string.h>` menyediakan fungsi `strcpy(tujuan, sumber)` untuk itu:
+
+```c
+#include <stdio.h>
+#include <string.h>
+
+int main(void)
+{
+    char sumber[] = "Halo, dunia!";
+    char salinan[64];  // Cukup menampung teks + '\0'
+
+    strcpy(salinan, sumber);  // Tujuan di kiri, sumber di kanan
+    salinan[0] = 'K';
+
+    printf("sumber  : %s\n", sumber);   // "Halo, dunia!" (utuh)
+    printf("salinan : %s\n", salinan);  // "Kalo, dunia!" (berubah)
+}
+```
+
+<SourceFootnote id="ch07-fn002" label="Kewaspadaan Keamanan Buffer">
+
+`strcpy()` tidak mengecek apakah array tujuan muat—jika panjang `sumber` melebihi kapasitas `salinan`, terjadi **buffer overflow** (<BehaviorBadge type="ub" />)! Sementara fungsi klasik `strncpy()` punya jebakan tidak selalu menulis `'\0'` bila sumber penuh atau melebihi batas panjang. Di kode modern, gunakan **`snprintf(tujuan, sizeof tujuan, "%s", sumber)`** agar panjang buffer selalu dijaga aman dan `'\0'` selalu terjamin di ujung.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch07-nul-byte"
+  title="Mengintip Byte NUL ('\\0') dan Beda Panjang Array vs String di Memori"
+  goal="Membedakan sizeof(s) dengan strlen(s) dan membuktikan keberadaan byte 0x00 di ujung string C."
+  filename="cek_string_nul.c"
+  steps={[
+    "Buat berkas cek_string_nul.c di ~/belajar-c lewat VS Code.",
+    "Kompilasi pakai gcc -Wall -Wextra -g cek_string_nul.c -o cek_string_nul lalu jalankan.",
+    "Amati nilai tiap byte dalam format heksadesimal dan desimal."
+  ]}
+  starterCode={`#include <stdio.h>\n#include <string.h>\n\nint main(void)\n{\n    char s[] = "Halo";\n    printf("strlen(s) = %zu\\n", strlen(s));\n    printf("sizeof(s) = %zu\\n", sizeof(s));\n\n    for (size_t i = 0; i < sizeof(s); i++) {\n        printf("s[%zu] = 0x%02x (%d)\\n", i, (unsigned char)s[i], s[i]);\n    }\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 cek_string_nul.c -o cek_string_nul"
+  runCommand="./cek_string_nul"
+  predictionPrompt={'Untuk string "Halo" (4 huruf), berapa nilai strlen(s) dan berapa nilai sizeof(s)?'}
+  expectedOutput={`strlen(s) = 4\nsizeof(s) = 5\ns[0] = 0x48 (72)\ns[1] = 0x61 (97)\ns[2] = 0x6c (108)\ns[3] = 0x6f (111)\ns[4] = 0x00 (0)`}
+  explanation={'strlen("Halo") hanya menghitung 4 karakter sebelum ketemu byte 0x00, sedangkan sizeof(s) menghitung seluruh kapasitas array termasuk byte terminator \'\\0\' di s[4], sehingga totalnya 5 byte.'}
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch07-q1-nul"
+  question={'Berapa ukuran minimum array char supaya aman menampung string "C23"?'}
+  options={[
+    {
+      label: "4 byte (3 karakter + 1 byte '\\0' terminator)",
+      feedback: "Benar! Setiap string C membutuhkan satu byte ekstra di ujungnya untuk NUL terminator ('\\0')."
+    },
+    {
+      label: "3 byte (sesuai jumlah huruf 'C', '2', '3')",
+      feedback: "Salah. Jika cuma menyediakan 3 byte tanpa tempat untuk '\\0', fungsi seperti printf(\"%s\") atau strlen() akan terus membaca melewati batas array (undefined behavior)!"
+    },
+    {
+      label: "8 byte (ukuran pointer)",
+      feedback: "Salah. 8 byte adalah ukuran pointer char * di x86-64, bukan ukuran array yang menyimpan karakter 'C', '2', '3', dan '\\0'."
+    }
+  ]}
+  correctIndex={0}
+/>

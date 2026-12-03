@@ -1,0 +1,392 @@
+---
+bookId: "understanding-c"
+chapterId: "ch14"
+chapterNumber: 14
+slug: "14-tipe-data-lanjutan"
+title: "Tipe Data II: Lebih Banyak Tipe!"
+originalTitle: "Types II: Way More Types!"
+sourceFile: "upstream/bgc/src/bgc_part_1000_types_2.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian III: Sistem Tipe & Preprocessor"
+prerequisites: ["ch03"]
+learningObjectives:
+  - "Membedakan tipe integer signed dan unsigned serta konsekuensi jangkauan bit-nya."
+  - "Memahami bahwa char sebenarnya bilangan bulat 1-byte yang default signedness-nya bersifat implementation-defined."
+  - "Memakai header <limits.h> dan <float.h> daripada menebak batas ukuran atau presisi tipe data."
+  - "Menulis literal angka dengan basis (0x, 0, 0b), akhiran (U/L/LL/f), notasi ilmiah (e), dan hex float (p)."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { TwosComplementVisualizer } from "@/components/visualizers/TwosComplementVisualizer";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<TextbookLayer sourceRef="ch14-s00" title="Memperluas Gudang Tipe Data Numerik">
+
+Di bab awal kita baru mengenal `char`, `int`, dan `float`. Pada pemrograman sistem, ukuran memori dan batas jangkauan angka sangat menentukan: mulai dari membaca header paket jaringan 16-bit hingga menampung ukuran berkas bergiga-giga byte. Bab ini membahas keluarga lengkap tipe integer dan floating-point standar di C beserta cara menuliskan literal angkanya.
+
+</TextbookLayer>
+
+## Integer Bertanda (*Signed*) vs Tak Bertanda (*Unsigned*)
+<TextbookLayer sourceRef="ch14-s01" title="Signed dan Unsigned Integers">
+
+Secara default, `int` bersifat *signed* (bertanda), artinya bisa menyimpan angka negatif maupun positif. Jika sebuah besaran tidak mungkin negatif—misalnya panjang array, indeks byte, atau alamat/offset memori—C menyediakan pengubah `unsigned`:
+
+```c
+int a;           // signed (sama dengan signed int)
+signed int s;    // signed eksplisit
+unsigned int b;  // unsigned (hanya >= 0)
+unsigned c;      // singkatan dari unsigned int
+```
+
+Mengapa harus repot pakai `unsigned`? Karena satu register dengan lebar bit yang sama punya jumlah kombinasi bit yang tetap (untuk *n* bit, ada 2<sup>n</sup> kombinasi).
+
+- Pada integer **signed** (*two's complement* di hampir semua CPU modern), separuh kombinasi dipakai untuk bilangan negatif dan separuhnya lagi untuk nol serta positif.
+- Pada integer **unsigned**, **seluruh** kombinasi bit didedikasikan untuk bilangan non-negatif—sehingga kapasitas maksimum bilangan positifnya berlipat ganda!
+
+<SourceFootnote id="ch14-fn001" label="Tentang Istilah Bit dan Two's Complement">
+
+*Bit* adalah kependekan dari *binary digit* (bernilai `0` atau `1`). Pada representasi *two's complement* selebar *n* bit, bit paling signifikan (MSB) berbobot −2<sup>n−1</sup>, sehingga rentang signed adalah −2<sup>n−1</sup> sampai 2<sup>n−1</sup> − 1, sedangkan unsigned adalah 0 sampai 2<sup>n</sup> − 1.
+
+</SourceFootnote>
+
+Contoh rentang untuk lebar 32-bit (umumnya `int` di sistem x86-64 Windows/Linux modern) dan 64-bit:
+
+| Lebar Bit | Rentang `signed` | Rentang `unsigned` |
+|---|---:|---:|
+| 32-bit | `-2,147,483,648` .. `2,147,483,647` | `0` .. `4,294,967,295` |
+| 64-bit | `-9,223,372,036,854,775,808` .. `9,223,372,036,854,775,807` | `0` .. `18,446,744,073,709,551,615` |
+
+</TextbookLayer>
+
+<TwosComplementVisualizer client:visible />
+
+## Tipe Karakter: `char` Sebenarnya Bilangan Bulat 1-Byte
+<TextbookLayer sourceRef="ch14-s02" title="Hakikat Numerik di Balik char">
+
+Kita terbiasa mengisi `char c = 'B';` dan mencetaknya dengan `%c`. Namun jika kamu mengganti format specifier-nya menjadi `%d`, hasilnya mengejutkan:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    char c = 'B';
+    printf("%c memiliki kode angka: %d\n", c, c); // B memiliki kode angka: 66
+    return 0;
+}
+```
+
+Di C, `char` pada hakikatnya adalah tipe **bilangan bulat terkecil** yang ukurannya tepat 1 byte (`sizeof(char) == 1` dijamin mutlak oleh standar). Karakter `'B'` di dalam petik tunggal otomatis diterjemahkan compiler menjadi kode numerik set karakter eksekusi—di sistem berbasis ASCII/UTF-8, `'B'` bernilai `66`.
+
+Ada dua detail <BehaviorBadge type="impl" /> *implementation-defined* yang wajib diketahui dari `char`:
+
+1. **Jumlah bit per byte**: Meskipun hampir seluruh komputer modern memakai 1 byte = 8 bit (*octet*), standar C hanya menjamin minimal 8 bit (perangkat DSP khusus ada yang memakai byte 16-bit atau 32-bit; nilainya bisa dicek lewat makro `CHAR_BIT`).
+2. **Default tanda (`signed` vs `unsigned`)**: Apakah `char` polos bertanda atau tak bertanda bergantung pada platform/compiler (di Linux x86-64 `char` umumnya signed `-128..127`, sedangkan di banyak sistem ARM embedded `char` default unsigned `0..255`).
+
+Kalau kamu menyimpan byte biner mentah atau butuh kepastian rentang matematis, **tulis tandanya secara eksplisit**:
+
+```c
+char a;          // Default platform (bisa signed atau unsigned)
+signed char b;   // Pasti signed (-128 .. 127 pada 8-bit two's complement)
+unsigned char c; // Pasti unsigned (0 .. 255 pada 8-bit)
+```
+
+Karena `char` adalah angka bulat, operasi aritmetika langsung bekerja pada nilainya (selama tetap berada dalam jangkauannya):
+
+```c
+char a = 10;
+char b = 'B'; // 66 dalam ASCII
+printf("%d\n", a + b); // 76
+```
+
+<SourceFootnote id="ch14-fn002" label="ASCII dan Unicode">
+
+Untuk 128 karakter dasar (`0-9`, `A-Z`, `a-z`, tanda baca standar), UTF-8 kompatibel identik byte-per-byte dengan tabel ASCII 7-bit.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Keluarga Integer Lainnya: `short`, `long`, `long long`
+<TextbookLayer sourceRef="ch14-s03" title="Ukuran dan Batas Portabel Tipe Integer">
+
+Selain `char` dan `int`, C menyediakan tiga lebar tambahan—`short int`, `long int`, dan `long long int` (kata `int` boleh dihilangkan; kombinasi `long long long` tidak ada).
+
+Hal yang paling sering mengecoh pemula: **standar C tidak mengunci jumlah byte pasti bagi `int` atau `long`** (kecuali `sizeof(char) == 1`). Standar hanya menetapkan ukuran *minimum* yang wajib dipenuhi semua compiler, serta urutan lebar: `sizeof(char) <= sizeof(short) <= sizeof(int) <= sizeof(long) <= sizeof(long long)`.
+
+| Tipe | Byte Minimum Standar | Nilai Minimum Portabel | Nilai Maksimum Portabel | Byte di Linux x86-64 (LP64) |
+|---|---:|---:|---:|---:|
+| `signed char` | 1 | -127 (umumnya -128) | 127 | 1 |
+| `short` | 2 | -32767 (umumnya -32768) | 32767 | 2 |
+| `int` | 2 | -32767 (umumnya -32768) | 32767 | 4 |
+| `long` | 4 | -2147483647 (umumnya -2147483648) | 2147483647 | 8 |
+| `long long` | 8 | -9223372036854775807 | 9223372036854775807 | 8 |
+| `unsigned char` | 1 | 0 | 255 | 1 |
+| `unsigned short` | 2 | 0 | 65535 | 2 |
+| `unsigned int` | 2 | 0 | 65535 (x86-64: 4294967295) | 4 |
+| `unsigned long` | 4 | 0 | 4294967295 (x86-64: 18446744073709551615) | 8 |
+| `unsigned long long` | 8 | 0 | 18446744073709551615 | 8 |
+
+<SourceFootnote id="ch14-fn003" label="Kenapa Tabel Standar Mencantumkan -127 Alih-alih -128?">
+
+Standar C pra-C23 masih mengizinkan sistem lama berbasis *sign-and-magnitude* atau *one's complement* yang batas negatifnya simetris (`-127..127`). Sejak C23, standar mewajibkan *two's complement* untuk tipe integer bertanda.
+
+</SourceFootnote>
+
+Jangan pernah menebak atau meng-hardcode batas rentang tipe di dalam kode. Selalu pakai makro resmi dari header `<limits.h>`:
+
+| Tipe | Makro Min (`<limits.h>`) | Makro Maks (`<limits.h>`) |
+|---|---|---|
+| `char` | `CHAR_MIN` | `CHAR_MAX` |
+| `signed char` | `SCHAR_MIN` | `SCHAR_MAX` |
+| `short` | `SHRT_MIN` | `SHRT_MAX` |
+| `int` | `INT_MIN` | `INT_MAX` |
+| `long` | `LONG_MIN` | `LONG_MAX` |
+| `long long` | `LLONG_MIN` | `LLONG_MAX` |
+| `unsigned char` | `0` | `UCHAR_MAX` |
+| `unsigned short` | `0` | `USHRT_MAX` |
+| `unsigned int` | `0` | `UINT_MAX` |
+| `unsigned long` | `0` | `ULONG_MAX` |
+| `unsigned long long` | `0` | `ULLONG_MAX` |
+
+Trik cepat memeriksa default `char` di sistemmu tanpa menebak: jika `CHAR_MAX == UCHAR_MAX`, berarti `char` di platform tersebut bersifat *unsigned*; jika `CHAR_MIN < 0`, berarti *signed*.
+
+<UnderTheHood title="Perbedaan Model Data Linux (LP64) vs Windows 64-bit (LLP64)">
+
+Jika kamu mengompilasi kode di WSL Ubuntu x86-64, compiler GCC memakai model **LP64**: `int` tetap 32-bit (4 byte), sedangkan `long` dan pointer berukuran 64-bit (8 byte). Sebaliknya di Windows 64-bit (MSVC/MinGW64, model **LLP64**), `long` tetap 32-bit (4 byte) dan hanya `long long` serta pointer yang 64-bit. Apabila kamu butuh lebar bit yang pasti konsisten lintas OS—misalnya untuk format file biner atau eksploitasi—gunakan tipe lebar tetap dari `<stdint.h>` (`uint32_t`, `int64_t`) yang dibahas di bab selanjutnya!
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+## Lebih Banyak Float: `double` dan `long double`
+<TextbookLayer sourceRef="ch14-s04" title="Tipe Floating-Point dan Representasi IEEE-754">
+
+Untuk angka desimal/pecahan, selain `float`, C menyediakan `double` (*double precision*) dan `long double` (presisi lebih tinggi lagi—perlu dicatat `long double` tidak ada hubungannya dengan `long int`).
+
+Di balik layar, hampir seluruh perangkat keras modern menyandikan bilangan floating-point memakai standar **IEEE-754**, yang memecah bit-bit memori menjadi tiga bagian:
+
+- **Sign (`s`)**: 1 bit untuk tanda positif/negatif.
+- **Significand / mantissa**: digit-digit signifikan angka.
+- **Exponent (`e`)**: pengali berbasis pangkat dua (radix `FLT_RADIX == 2`), bukan pangkat 10—mirip seperti menulis 12345 × 10<sup>−3</sup> = `12.345` dalam desimal, hanya saja komputer memakai basis 2.
+
+Di Ubuntu x86-64 ukuran tipikalnya adalah:
+
+| Tipe | `sizeof` di Linux x86-64 | Fungsi Utama |
+|---|---:|---|
+| `float` | 4 byte | Hemat memori (grafika/array besar), presisi ~6–7 digit |
+| `double` | 8 byte | Standar umum komputasi ilmiah & fungsi matematika C |
+| `long double` | 16 byte (presisi 80-bit x87 dipadatkan ke 16 byte) | Presisi ekstra pada arsitektur yang mendukung |
+
+</TextbookLayer>
+
+### Berapa Banyak Digit Desimal yang Aman Disimpan?
+<TextbookLayer sourceRef="ch14-s05" title="Presisi Digit Signifikan: FLT_DIG, DBL_DIG, LDBL_DIG">
+
+Karena basis penyimpanan internal adalah biner (basis 2) dengan jumlah bit terbatas, tidak semua bilangan pecahan desimal bisa disimpan secara eksak. Header `<float.h>` mendefinisikan konstanta makro jumlah **digit desimal signifikan yang dijamin aman** (disimpan ke tipe tersebut lalu dicetak balik tanpa berubah):
+
+| Tipe | Makro `<float.h>` | Minimum Standar C | Nilai Umum IEEE-754 (x86-64) |
+|---|---|---:|---:|
+| `float` | `FLT_DIG` | 6 | 6 |
+| `double` | `DBL_DIG` | 10 | 15 |
+| `long double` | `LDBL_DIG` | 10 | 18 |
+
+Perhatikan eksperimen di bawah: dua angka `float` masing-masing punya 6 digit signifikan (aman di bawah `FLT_DIG == 6`), tetapi ketika dijumlahkan hasilnya membutuhkan 12 digit signifikan sehingga digit akhirnya meleset:
+
+```c
+#include <stdio.h>
+#include <float.h>
+
+int main(void)
+{
+    float f = 3.14159f;
+    float g = 0.00000265358f;
+
+    printf("%.5f\n", f);   // 3.14159       (akurat)
+    printf("%.11f\n", g);  // 0.00000265358 (akurat)
+
+    f += g;                // Secara matematis: 3.14159265358
+    printf("%.11f\n", f);  // 3.14159274101 (meleset setelah digit ke-7)
+    return 0;
+}
+```
+
+<SourceFootnote id="ch14-fn004" label="Catatan Asumsi IEEE-754">
+
+Hasil di atas diasumsikan berjalan pada implementasi IEEE-754 basis-2 (`FLT_RADIX == 2`, `FLT_DIG == 6`). Nilai pada perangkat keras non-IEEE-754 bisa berbeda.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Mengonversi Float ke Teks Desimal dan Kembali Utuh (*Round-Trip*)
+<TextbookLayer sourceRef="ch14-s06" title="FLT_DECIMAL_DIG dan DBL_DECIMAL_DIG">
+
+Ada perbedaan halus namun penting saat menyimpan data floating-point ke berkas teks (seperti JSON atau CSV) untuk dibaca ulang:
+
+- `DBL_DIG` (`15`) adalah batas aman berapa digit desimal yang bisa **dimasukkan dari desimal ke `double`** dan pasti tetap utuh.
+- Sebaliknya, satu nilai `double` di memori terkadang butuh hingga **`DBL_DECIMAL_DIG` (`17`) digit** desimal supaya saat teks desimal itu dibaca balik ke `double`, seluruh 64 bit-nya kembali identik persis tanpa meleset satu bit pun!
+
+| Makro `<float.h>` | Kegunaan |
+|---|---|
+| `FLT_DECIMAL_DIG` | Digit desimal minimum untuk *round-trip* bit-eksak pada `float` (umumnya 9) |
+| `DBL_DECIMAL_DIG` | Digit desimal minimum untuk *round-trip* bit-eksak pada `double` (umumnya 17) |
+| `LDBL_DECIMAL_DIG` | Digit desimal untuk *round-trip* bit-eksak pada `long double` |
+| `DECIMAL_DIG` | Sama dengan tipe terlebar (`LDBL_DECIMAL_DIG`) |
+
+Ringkasnya: gunakan `DBL_DIG` untuk membatasi klaim keakuratan digit desimal biasa, dan gunakan `DBL_DECIMAL_DIG` (`%.17g`) ketika kamu menyerialisasi `double` ke teks dan harus memastikannya kembali identik bit-demi-bit.
+
+</TextbookLayer>
+
+## Menulis Konstanta Numerik (*Literals*)
+<TextbookLayer sourceRef="ch14-s07" title="Cara C Menentukan Tipe Literal Angka">
+
+Setiap angka mentah yang kamu tulis langsung di kode sumber—seperti `1234` atau `3.14`—juga memiliki tipe data. Kita bisa mengontrol basis bilangan maupun tipe persisnya lewat awalan (*prefix*) dan akhiran (*suffix*).
+
+</TextbookLayer>
+
+### Basis Bilangan: Desimal, Heksadesimal, dan Oktal
+<TextbookLayer sourceRef="ch14-s08" title="Literal Heksadesimal (0x) dan Oktal (0)">
+
+Selain basis 10 biasa, C mengenali basis lain dari awalannya:
+
+- **Heksadesimal (basis 16)**: diawali `0x` atau `0X` (`0x1A2B` == `0x1a2b`), dicetak memakai `%x` / `%X`.
+- **Oktal (basis 8)**: diawali angka **`0` di depan**.
+
+```c
+int hex = 0x1A2B;  // 6699 desimal
+int oct = 012;     // 10 desimal (1*8 + 2)
+```
+
+Waspadai jebakan klasik pemula: menaruh angka `0` di depan untuk "merapikan" kolom desimal (seperti `00111`) justru mengubah maknanya menjadi **oktal** (`73` desimal, bukan `111`)!
+
+</TextbookLayer>
+
+#### Literal Biner (`0b`)
+<TextbookLayer sourceRef="ch14-s09" title="Literal Biner di Ekstensi dan C23">
+
+Sejak standar **C23** <BehaviorBadge type="iso" /> (dan sebelumnya sudah lama didukung GCC/Clang sebagai ekstensi compiler), kamu dapat menulis literal biner dengan awalan `0b` atau `0B`, serta mencetaknya di C23 memakai `%b`:
+
+```c
+int mask = 0b101010; // Bernilai 42 desimal
+```
+
+Pada compiler pra-C23 yang berjalan dalam mode ketat (`-std=c17 -pedantic`), literal `0b...` bisa memunculkan peringatan ekstensi non-standar.
+
+<SourceFootnote id="ch14-fn005" label="Catatan Sejarah Literal Biner">
+
+Proposal literal `0b` pernah ditolak pada penyusunan C99 karena dianggap belum banyak preseden saat itu, namun kebutuhan tinggi di pemrograman embedded dan manipulasi bit membuatnya akhirnya diadopsi resmi ke C23.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+### Akhiran Konstanta Integer (`U`, `L`, `LL`)
+<TextbookLayer sourceRef="ch14-s10" title="Menentukan Tipe Konstanta Integer">
+
+Secara default, konstanta integer tanpa akhiran diberi tipe **terkecil yang sanggup menampung nilainya** mulai dari `int` ke atas. Aturan persis dari standar C11 §6.4.4.1 <BehaviorBadge type="iso" /> dibedakan antara basis desimal vs oktal/heksadesimal:
+
+| Akhiran | Urutan Tipe yang Dicoba (Desimal) | Urutan Tipe yang Dicoba (Oktal / Heksadesimal) |
+|---|---|---|
+| Tanpa akhiran | `int`, `long int`, `long long int` | `int`, `unsigned int`, `long int`, `unsigned long int`, `long long int`, `unsigned long long int` |
+| `u` atau `U` | `unsigned int`, `unsigned long int`, `unsigned long long int` | `unsigned int`, `unsigned long int`, `unsigned long long int` |
+| `l` atau `L` | `long int`, `long long int` | `long int`, `unsigned long int`, `long long int`, `unsigned long long int` |
+| `u`/`U` dan `l`/`L` | `unsigned long int`, `unsigned long long int` | `unsigned long int`, `unsigned long long int` |
+| `ll` atau `LL` | `long long int` | `long long int`, `unsigned long long int` |
+| `u`/`U` dan `ll`/`LL` | `unsigned long long int` | `unsigned long long int` |
+
+Perhatikan perbedaan halus itu: literal desimal `2147483648` di sistem 32-bit tidak pernah dianggap `unsigned int`—ia langsung melompat ke `long` atau `long long`, sedangkan `0x80000000` bisa bertipe `unsigned int` karena berasal dari basis heksadesimal! Kamu juga bisa memaksa tipe literal secara eksplisit:
+
+```c
+long int a = 1234L;
+unsigned int b = 1234U;
+unsigned long long int c = 1234ULL; // Urutan U/L tidak masalah (ULL == LLU)
+```
+
+</TextbookLayer>
+
+### Konstanta Floating-Point (`f`, `L`)
+<TextbookLayer sourceRef="ch14-s11" title="Default double pada Literal Pecahan">
+
+Berhati-hatilah: literal pecahan polos seperti `3.14` di C **bertipe default `double`**, bukan `float`!
+
+| Tipe Target | Akhiran Literal | Contoh |
+|---|---|---|
+| `float` | `f` atau `F` | `float x = 3.14f;` |
+| `double` | Tanpa akhiran | `double y = 3.14;` |
+| `long double` | `l` atau `L` | `long double z = 3.14L;` |
+
+Ketika kamu menulis `float x = 3.14;`, C membuat konstanta `double` terlebih dahulu lalu menurunkannya secara implisit ke `float`. Menambahkan akhiran `f` sangat dianjurkan untuk komputasi `float` agar tidak memicu konversi bolak-balik yang tidak perlu (terutama di mikrokontroler tanpa unit FPU 64-bit).
+
+</TextbookLayer>
+
+#### Notasi Ilmiah (`e`)
+<TextbookLayer sourceRef="ch14-s12" title="Notasi E untuk Pangkat 10">
+
+C mendukung notasi ilmiah berbasis 10 memakai huruf `e` atau `E` (dan dicetak kembali dengan `%e` atau `%E`):
+
+- `1.2345e-3` berarti 1.2345 × 10<sup>−3</sup> (`0.0012345`).
+- `1.2345e8` atau `1.2345e+8` berarti 1.2345 × 10<sup>8</sup> (`123450000`).
+- Kamu bebas menaruh lebih dari satu digit sebelum titik desimal (`123.456e3 == 123456.0`), serta menempelkan akhiran `F` atau `L` (`1.2345e10F`).
+
+</TextbookLayer>
+
+#### Konstanta Floating-Point Heksadesimal (`p`)
+<TextbookLayer sourceRef="ch14-s13" title="Representasi Presisi Eksak dengan Hex Float">
+
+Untuk merepresentasikan nilai biner floating-point secara **100% eksak tanpa pembulatan basis-10**, C menyediakan literal floating-point heksadesimal. Formatnya memakai awalan `0x`, pecahan digit hex, dan huruf **`p` wajib diikuti eksponen pangkat 2** (`2^eksponen`), lalu dicetak memakai `%a`:
+
+```c
+double x = 0xa.1p3; // (10 + 1/16) * 2^3 = 10.0625 * 8 = 80.5
+
+printf("%a\n", x);  // 0x1.42p+6
+printf("%f\n", x);  // 80.500000
+```
+
+Notasi `%a` sangat berguna ketika kamu ingin menginspeksi nilai pasti isi register FPU/float dalam debugging tanpa tersamar oleh pembulatan desimal.
+
+</TextbookLayer>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch14-limits"
+  title="Memeriksa Batas Nyata Tipe Integer & Presisi Float di Sistem WSL Kamu"
+  goal="Menggunakan <limits.h> dan <float.h> untuk mengecek apakah char di Ubuntu x86-64 bersifat signed atau unsigned dan melihat batas tipe numerik secara langsung."
+  filename="cek_limits.c"
+  steps={[
+    "Buat berkas cek_limits.c di ~/belajar-c.",
+    "Kompilasi dan jalankan untuk memeriksa CHAR_MIN, INT_MAX, LONG_MAX, FLT_DIG, dan DBL_DIG."
+  ]}
+  starterCode={`#include <stdio.h>\n#include <limits.h>\n#include <float.h>\n\nint main(void)\n{\n    printf("CHAR_MIN = %d, CHAR_MAX = %d\\n", CHAR_MIN, CHAR_MAX);\n    printf("INT_MIN  = %d, INT_MAX = %d\\n", INT_MIN, INT_MAX);\n    printf("sizeof(long) = %zu byte, LONG_MAX = %ld\\n", sizeof(long), LONG_MAX);\n    printf("FLT_DIG = %d, DBL_DIG = %d, DBL_DECIMAL_DIG = %d\\n",\n           FLT_DIG, DBL_DIG, DBL_DECIMAL_DIG);\n    return 0;\n}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 cek_limits.c -o cek_limits"
+  runCommand="./cek_limits"
+  predictionPrompt="Pada Ubuntu Linux x86-64, berapakah sizeof(long) dan apakah CHAR_MIN bernilai -128 atau 0?"
+  expectedOutput={`CHAR_MIN = -128, CHAR_MAX = 127\nINT_MIN  = -2147483648, INT_MAX = 2147483647\nsizeof(long) = 8 byte, LONG_MAX = 9223372036854775807\nFLT_DIG = 6, DBL_DIG = 15, DBL_DECIMAL_DIG = 17`}
+  explanation="Di Linux x86-64 (LP64 ABI), tipe char secara default adalah signed (-128..127), int berukuran 4 byte, dan long berukuran 8 byte."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch14-q1-octal"
+  question={'Jika seseorang menulis int kode = 012; lalu mencetaknya dengan printf("%d", kode);, angka apa yang muncul?'}
+  options={[
+    {
+      label: "10",
+      feedback: "Benar! Awalan 0 membuat C menafsirkan 012 sebagai bilangan oktal (basis 8): 1*8 + 2 = 10."
+    },
+    {
+      label: "12",
+      feedback: "Salah. Angka yang diawali nol di C bukan desimal yang diratakan, melainkan literal oktal."
+    },
+    {
+      label: "18",
+      feedback: "Salah. 0x12 (heksadesimal) bernilai 18, sedangkan 012 (oktal) bernilai 10."
+    }
+  ]}
+  correctIndex={0}
+/>

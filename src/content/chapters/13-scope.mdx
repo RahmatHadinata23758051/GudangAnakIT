@@ -1,0 +1,203 @@
+---
+bookId: "understanding-c"
+chapterId: "ch13"
+chapterNumber: 13
+slug: "13-scope"
+title: "Scope (Cakupan Variabel)"
+originalTitle: "Scope"
+sourceFile: "upstream/bgc/src/bgc_part_0900_scope.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+part: "Bagian II: Memori, Pointer & Struktur"
+prerequisites: ["ch04"]
+learningObjectives:
+  - "Membedakan block scope, file scope, dan cakupan variabel di header loop for."
+  - "Memahami fenomena variable shadowing (variable hiding) saat blok dalam memakai nama sama dengan blok luar."
+  - "Mengenali batasan scope vs masa hidup (lifetime) variabel di memori."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<TextbookLayer sourceRef="ch13-s00" title="Apa Itu Scope?">
+
+*Scope* (cakupan) adalah aturan wilayah kode tempat sebuah nama pengenal (*identifier*, seperti variabel atau fungsi) dapat terlihat dan diakses oleh compiler. Memahami scope mencegah tabrakan nama dan membantumu tahu kapan suatu variabel aman dipakai.
+
+</TextbookLayer>
+
+## Block Scope
+<TextbookLayer sourceRef="ch13-s01" title="Cakupan di Dalam Blok Kurung Kurawal">
+
+Hampir semua variabel yang kamu buat berada di *block scope* (termasuk variabel lokal fungsi, karena tubuh fungsi itu sendiri adalah sebuah blok). Aturannya lugas: **setiap variabel yang dideklarasikan di dalam pasangan kurung kurawal `{ ... }` hanya dikenal mulai dari titik deklarasinya sampai kurung kurawal penutup `}` yang bersesuaian.**
+
+Blok dalam (*nested block*) bisa melihat variabel milik blok luar yang membungkusnya, tetapi blok luar tidak pernah bisa melihat variabel yang lahir di blok dalam:
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int a = 12; // Berlaku di seluruh sisa tubuh main()
+
+    if (a == 12) {
+        int b = 99; // Hanya hidup di dalam blok if ini
+        printf("%d %d\n", a, b); // Sah: mencetak "12 99"
+    }
+
+    printf("%d\n", a); // Sah: masih di dalam scope a
+    // printf("%d\n", b); // ERROR KOMPILASI: b sudah keluar dari scope
+    return 0;
+}
+```
+
+Begitu eksekusi melewati `}` penutup blok `if`, nama `b` tidak lagi valid dan ruang stack-nya bisa langsung dipakai ulang oleh variabel lokal berikutnya.
+
+</TextbookLayer>
+
+### Posisi Mendefinisikan Variabel di Dalam Blok
+<TextbookLayer sourceRef="ch13-s02" title="Menempatkan Deklarasi Dekat Tempat Pakainya">
+
+Pada standar C klasik (C89/C90), seluruh variabel wajib dideretkan di baris paling atas blok sebelum pernyataan apa pun. Sejak C99 hingga C23 <BehaviorBadge type="iso" />, aturan kaku itu sudah dicabut: kamu bebas mendeklarasikan variabel tepat sebelum ia dibutuhkan di dalam blok.
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int i = 0;
+    printf("%d\n", i); // Sah
+
+    // printf("%d\n", j); // ERROR: belum bisa dipakai sebelum baris definisinya
+
+    int j = 5;
+    printf("%d %d\n", i, j); // Sah
+    return 0;
+}
+```
+
+Praktik modern yang bersih adalah mendeklarasikan variabel sedekat mungkin dengan penggunaannya sekaligus langsung menginisialisasinya.
+
+</TextbookLayer>
+
+### Variable Hiding (Shadowing)
+<TextbookLayer sourceRef="ch13-s03" title="Menutupi Variabel Luar dengan Nama Sama">
+
+Jika blok dalam mendeklarasikan variabel baru dengan nama yang persis sama dengan variabel di blok luar, variabel blok dalam akan mengambil alih prioritas selama blok dalam berjalan. Fenomena ini disebut *variable hiding* atau *shadowing*: variabel luar tidak tertimpa, hanya "tertutup bayangan" untuk sementara.
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    int i = 10;
+
+    { // Blok kurung kurawal berdiri sendiri tanpa if/for pun 100% sah di C
+        int i = 20;
+        printf("%d\n", i); // Mencetak 20 (i luar tertutup)
+    }
+
+    printf("%d\n", i); // Mencetak 10 (i luar kembali terlihat dan nilainya utuh)
+    return 0;
+}
+```
+
+<UnderTheHood title="Apa yang Terjadi di Stack Frame saat Shadowing?">
+
+Di balik layar, variabel `i` luar dan `i` dalam adalah **dua lokasi memori berbeda** pada stack frame `main()` (misalnya `[rbp-4]` dan `[rbp-8]`). Compiler sekadar mengikat simbol `i` pada blok dalam ke offset `[rbp-8]`, sedangkan di luar blok simbol `i` kembali menunjuk ke `[rbp-4]`. Itulah mengapa memodifikasi `i` di dalam blok tidak pernah menyentuh `i` luar.
+
+</UnderTheHood>
+
+</TextbookLayer>
+
+## File Scope
+<TextbookLayer sourceRef="ch13-s04" title="Cakupan Tingkat Berkas (Global di Satu File)">
+
+Variabel yang dideklarasikan di luar fungsi atau blok kurung kurawal mana pun memiliki *file scope*. Ia terlihat oleh seluruh fungsi di dalam berkas sumber tersebut setelah baris deklarasinya—mirip dengan konsep variabel "global" di bahasa lain.
+
+```c
+#include <stdio.h>
+
+int counter_global = 10; // File scope: terlihat oleh fungsi di bawahnya
+
+void tambah_seratus(void)
+{
+    counter_global += 100;
+}
+
+void cetak_nilai(void)
+{
+    printf("%d\n", counter_global); // Mencetak "110"
+}
+
+int main(void)
+{
+    tambah_seratus();
+    cetak_nilai();
+    return 0;
+}
+```
+
+Seandainya `counter_global` ditaruh di bawah `tambah_seratus()`, fungsi tersebut tidak akan mengenalnya saat kompilasi. Bagaimana mengendalikan apakah variabel file scope bisa diakses file `.c` lain (`extern`) atau dikunci khusus di satu file saja (`static`) akan kita kupas tuntas di [Bab 16: Qualifier dan Specifier](/learn/c/16-qualifiers-dan-specifiers/).
+
+</TextbookLayer>
+
+## Scope Loop `for`
+<TextbookLayer sourceRef="ch13-s05" title="Variabel Inisialisasi pada Loop for">
+
+Sejak standar C99 <BehaviorBadge type="iso" />, kita bisa mendeklarasikan variabel pencacah langsung di bagian pertama header `for`. Scope variabel ini terbatas pada header loop dan tubuh loop `for` tersebut saja:
+
+```c
+for (int i = 0; i < 10; i++) {
+    printf("%d\n", i);
+}
+
+// printf("%d\n", i); // ERROR: i sudah tidak ada di luar loop
+```
+
+Hati-hati jika di dalam tubuh loop `{ ... }` kamu mendeklarasikan variabel bernama sama—ia justru men-shadow pencacah loop-nya! Kode di bawah ini misalnya mencetak `999` sebanyak 5 kali karena `int i = 999` berbeda dari pencacah `for`:
+
+```c
+for (int i = 0; i < 5; i++) {
+    int i = 999; // Menutupi pencacah i milik for-loop
+    printf("%d\n", i);
+}
+```
+
+</TextbookLayer>
+
+## Catatan Tentang Function Scope
+<TextbookLayer sourceRef="ch13-s06" title="Arti Resmi Function Scope di Standar C">
+
+Banyak pemula mengira "variabel lokal di dalam fungsi" disebut *function scope*. Di spesifikasi ISO C, variabel lokal di tubuh fungsi sebenarnya termasuk *block scope*. Istilah resmi **function scope** di standar C hanya berlaku khusus untuk **label** (target lompatan pernyataan `goto`), karena hanya label yang bisa dirujuk dari mana saja di dalam fungsi yang sama—bahkan sebelum baris definisinya.
+
+</TextbookLayer>
+
+<CommonMistake title="Aktifkan -Wshadow agar Tidak Terkecoh Variable Hiding">
+
+Menumpuk nama variabel lokal yang sama (misalnya sama-sama memakai `i`, `len`, atau `buf` di blok bersarang) sah secara sintaks, tetapi menjadi sumber bug logika yang sangat licin karena kita menyangka sedang mengubah variabel luar padahal cuma mengubah salinan lokal. Biasakan menambahkan `-Wshadow` saat mengompilasi proyek dengan GCC atau Clang supaya compiler memberi peringatan setiap kali terjadi shadowing.
+
+</CommonMistake>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch13-q1-shadow"
+  question={'Apa yang dicetak oleh kode: int x = 5; { int x = 10; } printf("%d", x);?'}
+  options={[
+    {
+      label: "5",
+      feedback: "Benar! Variabel int x = 10 hanya hidup di dalam blok { ... } dalam. Begitu blok berakhir, x milik scope luar tetap bernilai 5."
+    },
+    {
+      label: "10",
+      feedback: "Salah. Deklarasi ulang int x = 10 membuat variabel baru yang menutupi x luar sementara, bukan menimpa nilainya."
+    },
+    {
+      label: "Error kompilasi karena nama variabel ganda.",
+      feedback: "Salah. C mengizinkan deklarasi nama yang sama di blok bersarang (variable hiding / shadowing)."
+    }
+  ]}
+  correctIndex={0}
+/>

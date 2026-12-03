@@ -1,0 +1,367 @@
+---
+bookId: "understanding-c"
+chapterId: "ch40"
+chapterNumber: 40
+slug: "40-atomics"
+title: "Operasi Atomik (`<stdatomic.h>`)"
+originalTitle: "Atomics"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_3490_atomics.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch39"]
+learningObjectives:
+  - "Memeriksa dukungan atomik C11 (__STDC_NO_ATOMICS__) dan menyertakan <stdatomic.h>."
+  - "Memahami dua pilar operasi atomik: sifat utuh tak terpotong (indivisibility) serta sinkronisasi memori (Acquire/Release & Sequential Consistency)."
+  - "Memakai tipe atomik (atomic_int, atomic_flag, _Atomic) dan operator read-modify-write atomik yang aman (x += 3, atomic_fetch_add)."
+  - "Mengecek sifat lock-free (atomic_is_lock_free) serta keamanannya di dalam signal handler."
+  - "Mengenal enam model memory_order (seq_cst, acq_rel, acquire, release, consume, relaxed) dan memory fence."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Jika Thread 1 menulis data = 42; lalu siap = 1; dan Thread 2 menunggu while (!siap) {}, bagaimana CPU modern masih bisa mencetak data == 0 setelah siap berubah jadi 1—dan bagaimana _Atomic menghentikan compiler serta CPU agar menaati urutan memori?"
+/>
+
+<TextbookLayer sourceRef="ch40-intro" title="Mengapa Operasi Atomik Dibutuhkan Selain Mutex">
+
+Mutex memang menyelesaikan *race condition*, tetapi membuat thread tidur lewat kernel OS. Untuk counter berfrekuensi tinggi, flag sinyal, atau struktur data *lock-free*, C11 menyediakan **`<stdatomic.h>`** yang menyentuh instruksi atomik CPU secara langsung tanpa memblokir thread.
+
+</TextbookLayer>
+
+## Memeriksa Dukungan Atomics
+<TextbookLayer sourceRef="ch40-s01" title="Makro __STDC_NO_ATOMICS__ dan -latomic">
+
+<BehaviorBadge type="standard" /> Operasi atomik bersifat **opsional** sejak C11. Jika compiler/platform tidak mendukungnya, ia mendefinisikan `__STDC_NO_ATOMICS__ == 1` (cek dulu `__STDC_VERSION__ >= 201112L`). Di Linux modern, header `<stdatomic.h>` tersedia bawaan; jika memakai tipe atomik ukuran besar/tak lazim, linker kadang memerlukan flag `-latomic`.
+
+<SourceFootnote id="ch40-fn001" label="Compiler Pra-C11">
+
+Sertakan penjagaan `#ifdef __STDC_VERSION__` jika kode perlu tetap terkompilasi pada compiler klasik pra-C99.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Variabel Atomik (*All-or-Nothing Indivisibility*)
+<TextbookLayer sourceRef="ch40-s02" title="Bebas Torn Read/Write">
+
+Aspek pertama dari variabel atomik (misalnya `atomic_int x = 0;`) adalah sifat **all-or-nothing**: pembacaan dan penulisan terjadi utuh dalam satu kesatuan. Thread lain pasti melihat nilai penuh sebelum atau nilai penuh sesudah—**mustahil** melihat separuh byte lama bercampur separuh byte baru (*torn read/write*).
+
+```c
+#include <stdatomic.h>
+#include <stdio.h>
+#include <threads.h>
+
+static atomic_int x = 0;
+
+int writer(void *arg)
+{
+    (void)arg;
+    thrd_sleep(&(struct timespec){.tv_sec = 1}, NULL);
+    x = 3490; // Penulisan atomik
+    return 0;
+}
+
+int reader(void *arg)
+{
+    (void)arg;
+    while (x != 3490) {} // Pembacaan atomik aman di -O2!
+    puts("reader melihat 3490!");
+    return 0;
+}
+```
+
+Jika `x` tadi hanya `int` biasa dan dikompilasi memakai `-O2`, optimizer menyangka loop `while (x != 3490)` tak mengubah `x`, menyimpan `x` ke register CPU, dan thread `reader` macet selamanya!
+
+<SourceFootnote id="ch40-fn002" label="Register Caching vs Atomics">
+
+Pelarangan caching register pada spin loop berkaitan erat dengan aspek kedua atomik: **visibilitas dan sinkronisasi memori** antar core CPU.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Sinkronisasi Memori (*Happens-Before*)
+<TextbookLayer sourceRef="ch40-s03" title="Mengapa CPU & Compiler Bisa Mengacak Urutan Baris Kode">
+
+Demi performa *single-thread* (*as-if rule*), **compiler optimizer** boleh menukar urutan instruksi dan **CPU modern** menjalankan *out-of-order execution* serta menunda penulisan di *store buffer* tiap core. Akibatnya, jika Thread 1 menulis `x = 2; y = 3;` pada variabel biasa tanpa sinkronisasi, Thread 2 bisa melihat `y == 3` namun `x` masih `0` (sekaligus merupakan *data race* / UB!).
+
+Menjadikan `y` sebagai **`atomic_int`** menciptakan titik perjanjian sinkronisasi resmi (*synchronizes-with* / *happens-before*): ketika Thread 1 menulis ke `y` dan Thread 2 membaca nilai baru `y` itu, **seluruh penulisan memori biasa (seperti `x = 2`) yang terjadi di Thread 1 sebelum menulis `y` dijamin terlihat utuh oleh Thread 2!** Perhatikan: `x` sendiri tetap boleh `int` biasa karena aksesnya sudah diurutkan oleh variabel atomik `y`.
+
+<SourceFootnote id="ch40-fn003" label="Model Default seq_cst">
+
+Penjelasan ini mengasumsikan model urutan memori default C11, yaitu *sequential consistency* (`memory_order_seq_cst`).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## *Acquire* dan *Release*
+<TextbookLayer sourceRef="ch40-s04" title="Memahami Pintu Satu Arah Memori">
+
+Dua istilah utama dalam model memori C:
+
+- **Read = Load = Acquire**: membaca variabel atomik bertindak sebagai pagar **satu arah ke atas**—instruksi setelah *acquire* **dilarang** bergeser naik mendahului *acquire*, dan seluruh memori yang ditulis sebelum *release* pasangan di thread lain dijamin tampak di sini.
+- **Write = Store = Release**: menulis ke variabel atomik bertindak sebagai pagar **satu arah ke bawah**—instruksi sebelum *release* **dilarang** jatuh turun melewati *release*.
+
+```c
+int x = 0, y = 0, z = 0;
+atomic_int ready = 0;
+
+// Thread 1:
+x = 10; y = 20;
+ready = 1; // Release: x=10 dan y=20 tidak boleh jatuh ke bawah baris ini!
+z = 30;    // z berada SESUDAH release (boleh melompat naik oleh CPU/compiler!)
+
+// Thread 2:
+while (ready != 1) {} // Acquire: semua setelah ini wajib melihat x=10 dan y=20!
+// assert(x == 10 && y == 20); -> Dijamin selalu benar!
+// assert(z == 0);             -> Bisa GAGAL & data race!
+```
+
+Ingat: relasi *release -> acquire* hanya berlaku jika kedua thread mengakses **variabel atomik yang sama**.
+
+</TextbookLayer>
+
+## *Sequential Consistency* (`memory_order_seq_cst`)
+<TextbookLayer sourceRef="ch40-s05" title="Garis Waktu Global Tunggal">
+
+Mode bawaan C11 adalah **sequential consistency (`memory_order_seq_cst`)**: selain menjamin sifat *acquire/release*, semua core CPU sepakat pada **satu urutan waktu global tunggal** bagi seluruh operasi atomik (bahkan *release* disusul *acquire* pada thread yang sama tidak boleh bertukar tempat).
+
+<SourceFootnote id="ch40-fn004" label="Trade-off Performa seq_cst">
+
+`seq_cst` paling ramah nalar manusia dan harus selalu menjadi pilihan default, walau pada arsitektur non-x86 (seperti ARM64) memerlukan instruksi sinkronisasi ekstra dibanding mode longgar.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Operator Atomik yang Aman vs Jebakan `x = x + 1`
+<TextbookLayer sourceRef="ch40-s06" title="Operasi Read-Modify-Write (RMW) Tunggal">
+
+<CommonMistake title="Kesalahan Klasik: x = x + 1 di atomic_int Tetap Kena Lost Update!">
+
+Walaupun `x` bertipe `atomic_int`, menulis `x = x + 3;` terpecah menjadi **dua transaksi atomik terpisah**: (1) `atomic_load` di sisi kanan, penjumlahan di register, lalu (2) `atomic_store` di sisi kiri—dua thread tetap bisa saling menimpa di antara dua langkah itu!
+
+</CommonMistake>
+
+Untuk operasi ubah-dan-simpan dalam satu transaksi atomik tak terputus (*Read-Modify-Write*), gunakan operator majemuk bawaan (`a++`, `a--`, `++a`, `--a`, `a += b`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `>>=`, `<<=`) atau fungsi eksplisit seperti `atomic_fetch_add(&a, b)`.
+
+</TextbookLayer>
+
+## Fungsi Pustaka Lain yang Otomatis Menyinkronkan Memori
+<TextbookLayer sourceRef="ch40-s07" title="Titik Sinkronisasi Bawaan di <threads.h> dan Heap">
+
+Fungsi standar berikut otomatis menciptakan hubungan *happens-before* antartread:
+
+- `thrd_create()` (sebelum panggilan terlihat oleh awal thread anak) & `thrd_join()` (akhir thread anak terlihat sesudah join).
+- `call_once()` (inisialisasi sekali terlihat oleh seluruh pemanggil sesudahnya).
+- `mtx_lock()` / `mtx_trylock()` / `mtx_timedlock()` saat sukses menyinkronkan dengan `mtx_unlock()` pemilik sebelumnya.
+- Alokator heap (`malloc`, `calloc`, `realloc`, `aligned_alloc`, `free`): menyinkronkan antara pembebasan blok dan alokasi ulang berikutnya secara global.
+
+</TextbookLayer>
+
+## Tipe dan Qualifier `_Atomic`
+<TextbookLayer sourceRef="ch40-s08" title="Alias <stdatomic.h>, _Atomic(T), dan _Atomic T">
+
+`<stdatomic.h>` menyediakan alias siap pakai untuk semua tipe dasar: `atomic_bool`, `atomic_char`, `atomic_schar`, `atomic_uchar`, `atomic_short`, `atomic_ushort`, `atomic_int`, `atomic_uint`, `atomic_long`, `atomic_ulong`, `atomic_llong`, `atomic_ullong`, `atomic_char16_t`, `atomic_char32_t`, `atomic_wchar_t`, seluruh varian `atomic_int_leastN_t`/`atomic_uint_leastN_t` dan `atomic_int_fastN_t`/`atomic_uint_fastN_t`, `atomic_intptr_t`, `atomic_uintptr_t`, `atomic_size_t`, `atomic_ptrdiff_t`, serta `atomic_intmax_t`/`atomic_uintmax_t`.
+
+Untuk tipe lain (seperti `double`, pointer, atau `struct`), gunakan:
+- **Type specifier `_Atomic(T)`**: praktis untuk `typedef _Atomic(double) atomic_double;` (`T` tidak boleh array, fungsi, atau bertanda `const`/`volatile`).
+- **Type qualifier `_Atomic T`**: memungkinkan penggabungan dengan `volatile` (mis. `_Atomic volatile int k;`).
+
+<SourceFootnote id="ch40-fn005 ch40-fn006" label="Catatan C++23 & Perbedaan Ukuran Specifier vs Qualifier">
+
+Standar C mengizinkan ukuran/alignment `_Atomic(T)` berbeda dari `T` biasa jika implementasi perlu menyelipkan byte lock tersembunyi; di C++23 makro `_Atomic(T)` juga ditambahkan untuk kompatibilitas header bersama C/C++.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Status *Lock-Free* & Keamanan *Signal Handler*
+<TextbookLayer sourceRef="ch40-s09" title="Memeriksa Dukungan Hardware dengan atomic_is_lock_free()">
+
+CPU hanya mendukung operasi atomik tunggal hingga ukuran word tertentu (8 byte di x86-64, atau 16 byte dengan `cmpxchg16b`). Jika kamu membungkus `struct` 256 byte dengan `_Atomic(...)`, compiler tetap menjamin keatomikannya dengan diam-diam memasang **mutex tersembunyi** (*not lock-free*)—yang lebih lambat dan **tidak aman di signal handler**!
+
+Periksa apakah tipe atomik bersifat lock-free saat compile time lewat makro **`ATOMIC_*_LOCK_FREE`** (`ATOMIC_BOOL_LOCK_FREE`, `ATOMIC_CHAR_LOCK_FREE`, `ATOMIC_CHAR16_T_LOCK_FREE`, `ATOMIC_CHAR32_T_LOCK_FREE`, `ATOMIC_WCHAR_T_LOCK_FREE`, `ATOMIC_SHORT_LOCK_FREE`, `ATOMIC_INT_LOCK_FREE`, `ATOMIC_LONG_LOCK_FREE`, `ATOMIC_LLONG_LOCK_FREE`, `ATOMIC_POINTER_LOCK_FREE`): nilai `0` (tidak pernah), `1` (tergantung CPU/alignment saat runtime), `2` (selalu lock-free). Untuk kepastian per objek di runtime, panggil **`atomic_is_lock_free(&obj)`**.
+
+<SourceFootnote id="ch40-fn007" label="Mengapa Status Bisa Bernilai 1 ('Kadang-kadang')?">
+
+Instruksi 128-bit atomik atau alamat yang belum diketahui alignment-nya pada waktu kompilasi baru dapat dipastikan dukungan hardware-nya saat program berjalan.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch40-s10" title="Menggunakan Atomik Lock-Free di Dalam Signal Handler">
+
+Melanjutkan aturan dari [Bab 29](/learn/c/29-penanganan-sinyal/): selain menulis `volatile sig_atomic_t`, **hanya variabel atomik yang bersifat *lock-free*** yang legal dibaca, ditulis, atau dinaikkan (`atomic_fetch_add`) di dalam *signal handler* tanpa risiko self-deadlock!
+
+<SourceFootnote id="ch40-fn008" label="Urutan Akses pada raise()">
+
+Sesuai model memori standar, akses pada signal handler bersifat tak terurut terhadap eksekusi biasa kecuali sinyal dipicu secara sinkron oleh `raise()` di thread yang sama.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## *Atomic Flags* (`atomic_flag`)
+<TextbookLayer sourceRef="ch40-s11" title="Satu-Satunya Tipe yang Dijamin 100% Lock-Free di Semua Mesin">
+
+Tipe **`atomic_flag`** dijamin oleh standar C selalu *lock-free* di seluruh arsitektur (bahan dasar klasik *spinlock*). Inisialisasi ke *clear* (`false`) memakai `atomic_flag f = ATOMIC_FLAG_INIT;`, lalu gunakan `atomic_flag_test_and_set(&f)` (menyetel jadi `true` dan mengembalikan nilai lamanya secara atomik) dan `atomic_flag_clear(&f)`.
+
+</TextbookLayer>
+
+## `struct`, `union`, dan Pointer Atomik
+<TextbookLayer sourceRef="ch40-s12" title="Menyalin Utuh _Atomic(struct ...)">
+
+Pada variabel `_Atomic(struct point) p;`, kamu **dilarang mengakses field satuan secara langsung (`p.x`)**! Selalu salin seluruh struct secara atomik ke variabel biasa dulu: `struct point salinan = p;` untuk membaca, dan `p = (struct point){1, 2};` untuk menulis.
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch40-s13" title="Posisi _Atomic pada Pointer">
+
+- `_Atomic int *p;` -> pointer biasa menuju `atomic_int`.
+- `int * _Atomic p;` -> **pointer atomik** menuju `int` biasa (sering dipakai di struktur *lock-free queue/stack*!).
+- `_Atomic int * _Atomic p;` -> pointer atomik menuju `atomic_int`.
+
+</TextbookLayer>
+
+## Enam Model *Memory Order* & *Fences*
+<TextbookLayer sourceRef="ch40-s14" title="Memilih Memory Order via Varian _explicit">
+
+Semua operator standar memakai `memory_order_seq_cst`. Untuk kontrol lebih halus (berguna di CPU berarsitektur *weakly-ordered* seperti ARM64 setelah profiling), pakai fungsi berakhiran `_explicit` (mis. `atomic_fetch_add_explicit(&x, 1, memory_order_relaxed)`). **Peringatan praktis**: tetap gunakan default `seq_cst` kecuali kamu benar-benar mengerti risikonya, karena bug urutan memori bisa muncul sangat langka dan nyaris mustahil direproduksi!
+
+| Konstanta `memory_order` | Kekuatan & Kegunaan Utama |
+|---|---|
+| `memory_order_seq_cst` | *Sequential Consistency* (default teraman, total global order) |
+| `memory_order_acq_rel` | Gabungan Acquire + Release untuk operasi RMW (`fetch_add`, `compare_exchange`) |
+| `memory_order_acquire` | Khusus load/baca: mencegah operasi sesudahnya naik mendahului load |
+| `memory_order_release` | Khusus store/tulis: mencegah operasi sebelumnya jatuh melewati store |
+| `memory_order_consume` | Hanya mengurutkan akses *data-dependent*; hampir semua compiler mempromosikannya jadi `acquire` |
+| `memory_order_relaxed` | Hanya atomik *all-or-nothing* tanpa sinkronisasi memori antartread (mis. statistik counter murni) |
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch40-s15 ch40-s16 ch40-s17 ch40-s18 ch40-s19 ch40-s20" title="Ringkasan Semantik Tiap Memory Order">
+
+Secara ringkas: **`seq_cst`** (`s15`) menjaga satu urutan global bersama untuk seluruh operasi atomik; **`acquire`** (`s16`) memagari read/write sesudahnya tetap di bawah load; **`release`** (`s17`) memagari read/write sebelumnya tetap di atas store; **`consume`** (`s18`) melemahkan pagar hanya pada rantai ketergantungan data (biasanya dinaikkan compiler ke `acquire`); **`acq_rel`** (`s19`) menggabungkan keduanya pada transaksi read-modify-write; dan **`relaxed`** (`s20`) melepas seluruh jaminan urutan lintas thread dan hanya menyisakan sifat bebas *torn read/write* untuk counter independen.
+
+</TextbookLayer>
+
+## *Memory Fences* (`atomic_thread_fence` & `atomic_signal_fence`)
+<TextbookLayer sourceRef="ch40-s21" title="Pagar Memori Berdiri Sendiri">
+
+Pagar memori dapat dipasang terpisah tanpa menempel pada satu variabel atomik lewat **`atomic_thread_fence(order)`** (berguna misalnya setelah beberapa penulisan `relaxed`; di dalam fence, `consume` dianggap setara `acquire`). Untuk koordinasi dengan **signal handler** di thread yang sama tanpa instruksi fence CPU (nol overhead hardware, cukup memagari reordering compiler), gunakan **`atomic_signal_fence(order)`**.
+
+<SourceFootnote id="ch40-fn009" label="Fence vs Consume">
+
+Karena fence berdiri sendiri tanpa memuat nilai pointer spesifik, `memory_order_consume` diperlakukan identik dengan `memory_order_acquire` pada pemanggilan fence.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Referensi Pendalaman Lanjutan
+<TextbookLayer sourceRef="ch40-s22" title="Sumber Bacaan Emas Lock-Free Programming">
+
+Untuk menyelami teknik lock-free dan *memory model* tingkat lanjut:
+
+- Kuliah Herb Sutter *`atomic<>` Weapons*: [Bagian 1](https://www.youtube.com/watch?v=A8eCGOqgvH4) dan [Bagian 2](https://www.youtube.com/watch?v=KeLBd2EJLOU)
+- Seri Jeff Preshing: [An Introduction to Lock-Free Programming](https://preshing.com/20120612/an-introduction-to-lock-free-programming/), [Acquire and Release Semantics](https://preshing.com/20120913/acquire-and-release-semantics/), [The *Happens-Before* Relation](https://preshing.com/20130702/the-happens-before-relation/), [The *Synchronizes-With* Relation](https://preshing.com/20130823/the-synchronizes-with-relation/), dan [CAS Read-Modify-Write](https://preshing.com/20150402/you-can-do-any-kind-of-atomic-read-modify-write-operation/)
+- Dokumentasi referensi: [CPPReference Atomic Types](https://en.cppreference.com/w/c/language/atomic), [Memory Order](https://en.cppreference.com/w/c/atomic/memory_order), serta artikel Bruce Dawson [Lockless Programming Considerations](https://docs.microsoft.com/en-us/windows/win32/dxtecharts/lockless-programming)
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Instruksi Mesin LOCK XADD & CMPXCHG di Balik <stdatomic.h> pada x86-64"
+  assumptions="Intel/AMD x86-64 (TSO memory model); GCC -O2"
+>
+
+Di x86-64, compiler menerjemahkan `atomic_fetch_add(&cnt, 1)` atau `cnt++` langsung menjadi instruksi mesin berprefiks `lock`, misalnya `lock xaddl $1, cnt(%rip)`! Prefiks `lock` memaksa core CPU mengoordinasikan koherensi cache L1 (protokol MESI) sehingga siklus baca-tambah-tulis terjadi utuh tak terpisahkan lintas semua core tanpa perlu system call kernel maupun mutex OS.
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch40-atomics"
+  title="Membandingkan Counter atomic_long, x = x + 1 (Buggy), dan Release/Acquire di WSL"
+  goal="Membuktikan di 4 thread paralel bahwa atomic_fetch_add/++ selalu tepat 400.000, sedangkan split_ops = split_ops + 1 tetap kehilangan hitungan, plus mengecek atomic_is_lock_free()."
+  filename="uji_atomics.c"
+  steps={[
+    "Buat berkas uji_atomics.c di WSL ~/belajar-c.",
+    "Kompilasi pakai -pthread -O2 lalu jalankan; bandingkan hasil split_ops vs rmw_ops."
+  ]}
+  starterCode={`#include <stdatomic.h>
+#include <stdio.h>
+#include <threads.h>
+
+#define NTHREADS 4
+#define ITERS    100000
+
+static atomic_long split_ops = 0;  /* x = x + 1: BUKAN RMW atomik tunggal! */
+static atomic_long rmw_ops   = 0;  /* x++ / fetch_add: RMW atomik utuh! */
+
+static int worker(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < ITERS; i++) {
+        split_ops = split_ops + 1;   /* Celah antara load dan store! */
+        atomic_fetch_add(&rmw_ops, 1);
+    }
+    return 0;
+}
+
+int main(void)
+{
+    printf("atomic_long lock-free? %s\\n",
+           atomic_is_lock_free(&rmw_ops) ? "YA" : "TIDAK");
+
+    thrd_t t[NTHREADS];
+    for (int i = 0; i < NTHREADS; i++) thrd_create(&t[i], worker, NULL);
+    for (int i = 0; i < NTHREADS; i++) thrd_join(t[i], NULL);
+
+    printf("Target    : %ld\\n", (long)NTHREADS * ITERS);
+    printf("split_ops : %ld (hilang update karena bukan RMW tunggal!)\\n",
+           atomic_load(&split_ops));
+    printf("rmw_ops   : %ld (selalu tepat!)\\n", atomic_load(&rmw_ops));
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 -O2 -pthread uji_atomics.c -o uji_atomics"
+  runCommand="./uji_atomics"
+  predictionPrompt="Apakah split_ops = split_ops + 1 aman dari lost update hanya karena variabel split_ops bertipe atomic_long?"
+  expectedOutput={`atomic_long lock-free? YA
+Target    : 400000
+split_ops : (sering < 400000!)
+rmw_ops   : 400000 (selalu tepat!)`}
+  explanation="split_ops = split_ops + 1 pecah menjadi atomic_load lalu atomic_store terpisah, membuka celah dua thread sama-sama membaca angka lama sebelum menulis. Hanya RMW tunggal seperti atomic_fetch_add() atau ++ yang aman."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch40-q1-rel-acq"
+  question={'Thread 1 menjalankan: data = 123; atomic_store_explicit(&ready, 1, memory_order_release); dan Thread 2 menjalankan: while (atomic_load_explicit(&ready, memory_order_acquire) == 0) {} printf("%d", data);. Apakah program ini bebas data race dan dijamin mencetak 123?'}
+  options={[
+    {
+      label: "Ya — pasangan store-release dan load-acquire di variabel atomik ready menciptakan relasi happens-before sehingga penulisan data = 123 terlihat utuh di Thread 2.",
+      feedback: "Benar! release memagari data = 123 tetap di atasnya, dan acquire menjamin pembacaan data di Thread 2 melihat hasil tersebut tanpa data race (UB)."
+    },
+    {
+      label: "Tidak — karena data juga harus bertipe atomic_int.",
+      feedback: "Salah. Variabel non-atomik biasa aman dibaca sesudah acquire jika ditulis sebelum release di jalur happens-before yang sama."
+    },
+    {
+      label: "Tidak — karena memory_order_relaxed harus dipakai di ready agar sinkron.",
+      feedback: "Salah kebalik! memory_order_relaxed justru tidak melakukan sinkronisasi memori antar thread sama sekali."
+    }
+  ]}
+  correctIndex={0}
+/>

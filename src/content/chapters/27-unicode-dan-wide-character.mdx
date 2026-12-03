@@ -1,0 +1,369 @@
+---
+bookId: "understanding-c"
+chapterId: "ch27"
+chapterNumber: 27
+slug: "27-unicode-dan-wide-character"
+title: "Unicode, UTF-8, dan Wide Character"
+originalTitle: "Unicode, Wide Characters, and All That"
+part: "Bagian IV: Pointer Lanjutan, Bit & Teks"
+sourceFile: "upstream/bgc/src/bgc_part_2200_unicode.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch21", "ch26"]
+learningObjectives:
+  - "Membedakan Unicode code point dan character encoding (UTF-8, UTF-16, UTF-32 beserta endianness)."
+  - "Memahami peran source/execution character set serta jebakan fungsi byte-oriented seperti strlen() pada UTF-8."
+  - "Menggunakan wide character (wchar_t, wint_t), konversi mbstowcs()/wcstombs(), dan aturan stream orientation."
+  - "Memakai fungsi konversi restartable berbasis mbstate_t (mbrtowc, mbsrtowcs) yang thread-safe."
+  - "Mengenal tipe Unicode eksplisit u8, char16_t, char32_t dari <uchar.h> serta pustaka produksi iconv dan ICU."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import SourceFootnote from "@/components/learning/SourceFootnote.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import CommonMistake from "@/components/learning/CommonMistake.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question={'Mengapa strlen("€1.23") di layar tampak cuma 5 karakter tetapi di C mengembalikan angka 7, dan mengapa ukuran wchar_t di Linux 4 byte sementara di Windows cuma 2 byte?'}
+/>
+
+<TextbookLayer sourceRef="ch27-intro" title="Memahami Teks Multibahasa dari Nol">
+
+Penanganan teks modern di C bertumpu pada empat lapis: memisahkan **code point** vs **encoding** (UTF-8/16/32), memahami **source/execution character set**, bekerja aman dengan string UTF-8 (`char *`), serta memahami keluarga **wide character** (`wchar_t`, `char16_t`, `char32_t`) dan konversinya yang thread-safe.
+
+</TextbookLayer>
+
+## Apa Itu Unicode?
+<TextbookLayer sourceRef="ch27-s01" title="Satu Standar Aksara Global">
+
+Pengkodean 7-bit (ASCII, 128 kode) atau 8-bit klasik (256 kode) tidak sanggup menampung jutaan karakter aksara dunia (Mandarin, Arab, Jepang, Nusantara, simbol matematika, hingga emoji), sehingga dulu muncul puluhan *code page* regional yang saling bertabrakan. **Unicode** menyatukan seluruh sistem tulisan manusia ke dalam satu katalog angka universal hingga `U+10FFFF` (lebih dari 1,1 juta slot).
+
+</TextbookLayer>
+
+## *Code Points* vs *Encoding*
+<TextbookLayer sourceRef="ch27-s02" title="Nomor Identitas Karakter (Code Point)">
+
+Langkah pertama adalah memisahkan dua hal yang sering tertukar: **code point** adalah nomor serial abstrak milik satu karakter di tabel Unicode—misalnya `'B'` = `66` (`U+0042`), `'π'` = `960` (`U+03C0`), dan `'€'` = `8364` (`U+20AC`). Code point belum menentukan bagaimana bit-bitnya disusun di RAM!
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch27-s03" title="Bagaimana Code Point Dikemas ke Byte (UTF-8, UTF-16, UTF-32)">
+
+Aturan pengemasan nomor code point menjadi deretan byte nyata di RAM atau disk disebut **character encoding**. Tiga encoding utama Unicode:
+
+| Encoding | Lebar Unit | Karakteristik Utama |
+|---|---|---|
+| **UTF-8** | Variabel (1–4 byte) | **Standar utama web, Linux, & POSIX.** ASCII `0..127` identik 1 byte; bebas isu endianness; bebas byte `0x00` di tengah karakter multibyte. |
+| **UTF-16** | Variabel (1 atau 2 unit 16-bit) | Memakai 2 byte untuk *Basic Multilingual Plane* (`U+0000..U+FFFF`), atau sepasang 16-bit (*surrogate pair*) di atas itu. Bergantung endianness (`BE`/`LE`). |
+| **UTF-32** | Tetap (4 byte per code point) | Langsung menyimpan nilai 32-bit code point apa adanya (`UTF-32BE` / `UTF-32LE`), boros RAM 4x untuk teks Latin. |
+
+<SourceFootnote id="ch27-fn001 ch27-fn002 ch27-fn003 ch27-fn004" label="Catatan Teknis UTF-16, UTF-32, dan BOM">
+
+Menyimpan angka code point mentah dalam array integer 32-bit big-endian adalah definisi persis **UTF-32BE**. Di UTF-16, meski sering disebut 16-bit, karakter di luar `0xFFFF` tetap membutuhkan dua unit 16-bit (*surrogate pair*). Untuk menandai urutan byte (*endianness*) berkas UTF-16/UTF-32, kadang disisipkan karakter `U+FEFF` (*Byte Order Mark* / BOM) di awal file (tidak disarankan pada UTF-8).
+
+</SourceFootnote>
+
+Contoh perbandingan byte (dalam hex, 2 digit per byte):
+
+| Karakter | Code Point | UTF-16BE | UTF-32BE | UTF-16LE | UTF-32LE | UTF-8 |
+|---|---|---|---|---|---|---|
+| `A` | `U+0041` | `00 41` | `00 00 00 41` | `41 00` | `41 00 00 00` | `41` |
+| `π` | `U+03C0` | `03 C0` | `00 00 03 C0` | `C0 03` | `C0 03 00 00` | `CF 80` |
+| `€` | `U+20AC` | `20 AC` | `00 00 20 AC` | `AC 20` | `AC 20 00 00` | `E2 82 AC` |
+
+Perhatikan keajaiban UTF-8: setiap dokumen ASCII murni otomatis juga merupakan dokumen UTF-8 yang sah!
+
+</TextbookLayer>
+
+## *Source Character Set* dan *Execution Character Set*
+<TextbookLayer sourceRef="ch27-s04" title="Perjalanan Karakter dari Editor ke Executable">
+
+Ada tiga lapisan encoding saat program dikompilasi:
+
+1. Encoding file `.c` di disk (VS Code umumnya UTF-8).
+2. **Source character set**: representasi internal compiler saat membaca kode sumber (`-finput-charset=` di GCC).
+3. **Execution character set**: encoding string yang tertanam di executable saat runtime (`-fexec-charset=` di GCC).
+
+Standar ISO C hanya mewajibkan ketersediaan **basic character set** (huruf Latin `A-Z`, `a-z`, `0-9`, tanda baca dasar, spasi, tab—bahkan tanpa `@`, `$`, atau `` ` ``!).
+
+</TextbookLayer>
+
+## Menulis Unicode secara Portabel di C (`\u` / `\U`)
+<TextbookLayer sourceRef="ch27-s05" title="Universal Character Names">
+
+Di editor modern UTF-8 (GCC/Clang WSL), kamu biasanya boleh langsung menulis `"€1.23"`. Namun agar tetap portabel ke compiler ketat yang cuma memakai karakter dasar, gunakan *Universal Character Name*: **`\uXXXX`** (tepat 4 digit hex) atau **`\UXXXXXXXX`** (tepat 8 digit hex):
+
+```c
+const char *harga = "\u20AC1.23";      // €1.23 (U+20AC)
+const char *skrip = "\U0001D4D1";      // Karakter di atas 16-bit
+```
+
+<SourceFootnote id="ch27-fn005" label="Penerjemahan \u / \U saat Kompilasi">
+
+Compiler menerjemahkan kode Unicode tersebut ke *execution character set* target (UTF-8 di Linux); jika encoding eksekusi tidak memiliki karakter itu, hasilnya <BehaviorBadge type="impl" /> *implementation-defined*. Di standar pra-C23, `\u`/`\U` untuk nilai di bawah `0x00A0` hanya dibolehkan untuk `$` (`0x24`), `@` (`0x40`), dan `` ` `` (`0x60`).
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Panduan Praktis Memakai UTF-8 dengan `char *`
+<TextbookLayer sourceRef="ch27-s06" title="Apa yang Aman dan Apa yang Jebakan pada String UTF-8">
+
+Di Linux, WSL Ubuntu, dan macOS modern, UTF-8 adalah standar utama. Kabar baiknya: karena UTF-8 **tidak pernah menyertakan byte `0x00` di tengah karakter multibyte**, terminator `'\0'` tetap bekerja sempurna sehingga string UTF-8 dapat langsung disimpan di `char *`.
+
+Namun waspadai **empat jebakan fatal** ketika menganggap `1 char == 1 karakter`:
+
+1. **`strlen()` menghitung byte, bukan karakter**: `"€1.23"` punya 5 karakter visual, tetapi `strlen()` mengembalikan **`7`** (karena `€` = 3 byte UTF-8 + 4 byte ASCII).
+2. **Fungsi per-byte (`strchr`, `strtok`, `toupper`, `isalpha`) rusak untuk non-ASCII**: Gunakan `strstr()` untuk mencari substring multibyte, atau konversi/library Unicode khusus untuk manipulasi huruf.
+3. **`printf("%.Ns")` memotong pada batas *byte***: memotong di tengah karakter UTF-8 3-byte merusak output menjadi tanda pengganti ``.
+4. **Alokasi buffer harus memperhitungkan `MB_LEN_MAX`**: satu karakter UTF-8 memakan sampai 4 byte (dan `MB_LEN_MAX` di `<limits.h>` menyediakan batas maksimum per karakter untuk locale mana pun).
+
+<SourceFootnote id="ch27-fn006" label="Specifier Presisi printf dan Byte">
+
+Dalam `printf("%.12s", s)`, `12` selalu berarti maksimal 12 byte, bukan 12 huruf Unicode.
+
+</SourceFootnote>
+
+</TextbookLayer>
+
+## Tipe Karakter di C: *Multibyte* vs *Wide Characters*
+<TextbookLayer sourceRef="ch27-s07 ch27-s08" title="String Biasa Sebenarnya Multibyte String">
+
+Di dalam spesifikasi resmi ISO C, string `char *` biasa disebut **multibyte string** (tiap elemen adalah byte/unit `char`, di mana 1 karakter visual bisa butuh 1 sampai `MB_LEN_MAX` byte).
+
+Waspadai pula penulisan multi-karakter dalam petik tunggal seperti `'€'`: <BehaviorBadge type="impl" /> nilainya bersifat *implementation-defined* dan compiler akan memberi peringatan.
+
+</TextbookLayer>
+
+<TextbookLayer sourceRef="ch27-s09" title="Konsep Wide Character">
+
+Sebagai tandingannya, **wide character** (`wchar_t`) menggunakan satu nilai integer tetap per karakter—sehingga 1 elemen array = 1 karakter utuh (mirip konsep array of code points, tergantung implementasi OS).
+
+</TextbookLayer>
+
+## Menggunakan `wchar_t` (`<wchar.h>`)
+<TextbookLayer sourceRef="ch27-s10" title="Literal L'...' dan Perbedaan Ukuran Antar OS">
+
+Sertakan `<wchar.h>` dan awali literal dengan huruf kapital **`L`** (`L"Halo"`, `L'B'`).
+
+<BehaviorBadge type="impl" /> Masalah besar portabilitas `wchar_t`: standar C tidak mengunci ukuran bit-nya! Di **Linux/WSL/macOS**, `wchar_t` berukuran **32-bit (4 byte)** (UTF-32 ketika `__STDC_ISO_10646__` terdefinisi), sedangkan di **Windows**, `wchar_t` hanya **16-bit (2 byte)** (UTF-16, sehingga karakter di atas `U+FFFF` tetap butuh dua `wchar_t` sebagai *surrogate pair*).
+
+</TextbookLayer>
+
+### Konversi antara *Multibyte* dan `wchar_t`
+<TextbookLayer sourceRef="ch27-s11" title="mbstowcs() dan wcstombs()">
+
+Singkatan penamaan fungsi di `<stdlib.h>`: `mb` (*multibyte*), `wc` (*wide character*), `mbs` (*multibyte string*), `wcs` (*wide string*). Untuk mengubah string UTF-8 (`char *`) ke `wchar_t *` (pastikan memanggil `setlocale(LC_CTYPE, "")` atau `LC_ALL` dulu agar keluar dari locale `"C"`!):
+
+- `mbtowc()` / `wctomb()`: konversi satu karakter.
+- `mbstowcs()` / `wcstombs()`: konversi seluruh string. (Sebagai ekstensi POSIX di Linux, memanggil `mbstowcs(NULL, s, 0)` menghitung jumlah karakter tanpa menulis ke buffer.)
+
+```c
+#include <locale.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+int main(void)
+{
+    setlocale(LC_ALL, "");
+
+    const char *mb = "Harga \u20AC1.23"; // "Harga €1.23"
+    wchar_t wc[64];
+    size_t n_chars = mbstowcs(wc, mb, 64);
+
+    printf("Multibyte: %s (%zu byte)\n", mb, strlen(mb));
+    printf("Wide char: %ls (%zu karakter)\n", wc, n_chars);
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+## Fungsi Pustaka *Wide Character*
+<TextbookLayer sourceRef="ch27-s12" title="Ikhtisar Ekosistem <wchar.h> dan <wctype.h>">
+
+Pustaka standar menyediakan padanan wide character bagi hampir seluruh fungsi string/I/O klasik—misalnya `wcslen()` pengganti `strlen()`, `wcscpy()`, hingga `iswalnum()` di `<wctype.h>`.
+
+</TextbookLayer>
+
+### `wint_t` dan `WEOF`
+<TextbookLayer sourceRef="ch27-s13" title="Tipe Kembalian untuk Sentinel WEOF">
+
+Seperti `getchar()` memakai `int` demi menampung `EOF`, fungsi karakter wide tunggal seperti `getwchar()` memakai tipe **`wint_t`** agar sanggup menampung semua `wchar_t` plus sentinel akhir-stream **`WEOF`**.
+
+</TextbookLayer>
+
+### Orientasi *I/O Stream* (`fwide`)
+<TextbookLayer sourceRef="ch27-s14" title="Jangan Pernah Mencampur printf dan wprintf di Stream yang Sama">
+
+Setiap `FILE *` stream (`stdin`, `stdout`, atau berkas) awalnya belum berorientasi. Begitu operasi I/O pertama dipanggil, orientasinya **terkunci permanen** ke **byte-oriented** (`printf`, `fgets`) atau **wide-oriented** (`wprintf`, `fgetws`). Mencampur keduanya di stream yang sama memicu *undefined behavior* / gagal output (untuk mencetak `%ls` di `stdout` yang sudah `printf`, tetap gunakan `printf`, bukan `wprintf`). Orientasi hanya bisa direset via `freopen()` atau diatur di awal via `fwide()`.
+
+</TextbookLayer>
+
+### Ringkasan Fungsi `<wchar.h>` dan `<wctype.h>`
+<TextbookLayer sourceRef="ch27-s15 ch27-s16 ch27-s17 ch27-s18 ch27-s19 ch27-s20 ch27-s21" title="Referensi Fungsi Wide String & Karakter">
+
+| Kelompok (`<wchar.h>` / `<wctype.h>`) | Fungsi Utama |
+|---|---|
+| **I/O Wide** (`s15`) | `wprintf`, `wscanf`, `getwchar`, `putwchar`, `fwprintf`, `fwscanf`, `fgetwc`, `fputwc`, `fgetws`, `fputws`, `swprintf`, `swscanf`, varian `v*` (`vwprintf`, `vfwprintf`, `vswprintf`, `vwscanf`, `vfwscanf`, `vswscanf`), `ungetwc`, `fwide` |
+| **Konversi Angka** (`s16`) | `wcstod`, `wcstof`, `wcstold`, `wcstol`, `wcstoll`, `wcstoul`, `wcstoull` |
+| **Salin & Gabung** (`s17`) | `wcscpy`, `wcsncpy`, `wmemcpy` (jumlah elemen `wchar_t`, bukan byte!), `wmemmove`, `wcscat`, `wcsncat` |
+| **Bandingkan** (`s18`) | `wcscmp`, `wcsncmp`, `wcscoll` (berdasar locale), `wmemcmp`, `wcsxfrm` |
+| **Pencarian** (`s19`) | `wcschr`, `wcsrchr`, `wmemchr`, `wcsstr`, `wcspbrk`, `wcsspn`, `wcscspn`, `wcstok` |
+| **Panjang & Lainnya** (`s20`) | `wcslen`, `wmemset`, `wcsftime` |
+| **Klasifikasi (`<wctype.h>`)** (`s21`) | `iswalnum`, `iswalpha`, `iswblank`, `iswcntrl`, `iswdigit`, `iswgraph`, `iswlower`, `iswprint`, `iswpunct`, `iswspace`, `iswupper`, `iswxdigit`, `towlower`, `towupper` |
+
+</TextbookLayer>
+
+## Fungsi *Restartable* & `mbstate_t` (Thread-Safe)
+<TextbookLayer sourceRef="ch27-s22" title="Melacak State Penguraian per Stream / Thread">
+
+Fungsi non-restartable seperti `mbstowcs()` menyimpan `mbstate_t` internal statis—sehingga **tidak thread-safe** dan sulit melacak posisi byte rusak jika aliran UTF-8 terpotong di tengah jalan. Untuk kode produksi dan multi-thread, gunakan varian **restartable** (ditandai sisipan huruf `r`): `mbrtowc()`, `wcrtomb()`, `mbsrtowcs()`, dan `wcsrtombs()`. Inisialisasi state bersih dengan `mbstate_t mbs = {0};` (atau `memset(&mbs, 0, sizeof mbs);`).
+
+```c
+#include <locale.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <wchar.h>
+
+int main(void)
+{
+    setlocale(LC_ALL, "");
+    const char *teks = "Biaya \u20AC1.23";
+    wchar_t wc[64];
+    mbstate_t mbs = {0};
+    const char *cursor = teks;
+
+    size_t n = mbsrtowcs(wc, &cursor, 64, &mbs);
+    if (cursor == NULL) {
+        printf("Sukses (%zu karakter): %ls\n", n, wc);
+    } else {
+        printf("Byte invalid pada offset %td\n", cursor - teks);
+    }
+    return 0;
+}
+```
+
+</TextbookLayer>
+
+## Pengkodean Unicode Eksplisit (`u8`, `char16_t`, `char32_t`)
+<TextbookLayer sourceRef="ch27-s23" title="Menghindari Ambiguitas Encoding Bawaan Platform">
+
+Sejak C11 (dan diperluas di C23), C menyediakan prefiks dan tipe khusus di `<uchar.h>` agar encoding UTF-8, UTF-16, dan UTF-32 dapat dinyatakan secara eksplisit lintas OS.
+
+</TextbookLayer>
+
+### Prefiks UTF-8 (`u8"..."`)
+<TextbookLayer sourceRef="ch27-s24" title="Memastikan Literal Dikodekan ke UTF-8">
+
+`const char *s = u8"\u20AC123";` memastikan compiler menyandikan string literal sebagai UTF-8 sejak C11. *(Di C23, literal `u8"..."` bertipe `const char8_t[]` sehingga butuh tipe `char8_t` / konversi sesuai kebutuhan.)*
+
+</TextbookLayer>
+
+### `char16_t` (`u"..."`) dan `char32_t` (`U"..."`)
+<TextbookLayer sourceRef="ch27-s25" title="Alternatif Konsisten Lintas Windows & Linux">
+
+Header `<uchar.h>` mendefinisikan `char16_t` (lebar minimal 16-bit, prefiks literal `u"..."` / `u'...'`) dan `char32_t` (lebar minimal 32-bit, prefiks `U"..."` / `U'...'`). Periksa makro `__STDC_UTF_16__` dan `__STDC_UTF_32__`: jika bernilai `1`, representasinya dijamin berupa UTF-16 dan UTF-32!
+
+</TextbookLayer>
+
+### Fungsi Konversi `<uchar.h>`
+<TextbookLayer sourceRef="ch27-s26" title="mbrtoc16, mbrtoc32, c16rtomb, dan c32rtomb">
+
+Keempat fungsi di `<uchar.h>` bersifat *restartable* (menerima `mbstate_t *`) untuk mengonversi satu karakter per langkah antara multibyte (`char *`) dan `char16_t` / `char32_t`: `mbrtoc16()`, `mbrtoc32()`, `c16rtomb()`, dan `c32rtomb()`. Untuk *code point* di atas `U+FFFF`, `mbrtoc16()` mengembalikan *high surrogate* pada panggilan pertama dan *low surrogate* pada panggilan berikutnya.
+
+</TextbookLayer>
+
+### Pustaka Pihak Ketiga Dunia Nyata (`iconv` & `ICU`)
+<TextbookLayer sourceRef="ch27-s27" title="Kapan Menggunakan Library Khusus Unicode">
+
+Untuk kebutuhan produksi berat—seperti konversi encoding warisan (*Shift-JIS*, *Windows-1252* ↔ UTF-8), normalisasi Unicode (NFC/NFD), pencarian teks multibahasa yang peka huruf besar/kecil, atau memecah *grapheme cluster* (emoji gabungan)—andalkan API POSIX **`iconv`** (tersedia langsung di Linux/glibc) atau pustaka industri **`ICU`** (*International Components for Unicode*).
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Mengapa Satu Emoji Bisa Memiliki strlen = 4 (atau 25!) walau Terlihat Sebagai Satu Karakter?"
+  assumptions="UTF-8 Unicode Encoding; WSL Ubuntu Terminal"
+>
+
+Simbol `€` (`U+20AC`) berada di rentang `U+0800..U+FFFF`, sehingga UTF-8 menyandikannya ke pola 3-byte `E2 82 AC`: `strlen("€") == 3`, `mbstowcs() == 1`, dan `mbrtoc32() == 0x20AC`. Lebih kompleks lagi, emoji keluarga atau bendera dibentuk oleh beberapa *code point* (masing-masing 4 byte UTF-8) yang digabungkan penyambung `U+200D` (ZWJ)—sehingga satu simbol visual di terminal dapat memakan 20+ byte di `char *` sekaligus beberapa slot di `wchar_t *`!
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch27-utf8"
+  title="Mengurai Byte UTF-8 Menjadi Code Point Unicode Asli dengan mbrtoc32()"
+  goal="Membuktikan perbedaan antara strlen() (jumlah byte), ukuran UTF-8 per huruf, dan nilai code point Unicode sebenarnya di WSL Ubuntu."
+  filename="uji_unicode.c"
+  steps={[
+    "Buat berkas uji_unicode.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan untuk melihat perincian byte UTF-8 dan Unicode code point dari string campur ASCII + π + €."
+  ]}
+  starterCode={`#include <locale.h>
+#include <stdio.h>
+#include <string.h>
+#include <uchar.h>
+#include <wchar.h>
+
+int main(void)
+{
+    setlocale(LC_ALL, "C.UTF-8");
+    const char *text = "A\\u03C0\\u20AC"; /* "Aπ€" */
+    printf("Teks: %s | strlen (byte) = %zu\\n", text, strlen(text));
+
+    mbstate_t state = {0};
+    const char *p = text;
+    const char *end = text + strlen(text);
+    char32_t cp = 0;
+    size_t idx = 0;
+
+    while (p < end) {
+        size_t rc = mbrtoc32(&cp, p, (size_t)(end - p), &state);
+        if (rc == (size_t)-1 || rc == (size_t)-2) {
+            puts("Urutan UTF-8 tidak valid!");
+            break;
+        }
+        if (rc == 0) break;
+        printf("Karakter #%zu: %zu byte UTF-8 -> Code point U+%04X\\n",
+               idx++, rc, (unsigned int)cp);
+        p += rc;
+    }
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_unicode.c -o uji_unicode"
+  runCommand="./uji_unicode"
+  predictionPrompt={'Berapakah strlen("A\\u03C0\\u20AC") (byte) dan berapa kali loop while berputar?'}
+  expectedOutput={`Teks: Aπ€ | strlen (byte) = 6
+Karakter #0: 1 byte UTF-8 -> Code point U+0041
+Karakter #1: 2 byte UTF-8 -> Code point U+03C0
+Karakter #2: 3 byte UTF-8 -> Code point U+20AC`}
+  explanation="'A' memakan 1 byte, 'π' (U+03C0) memakan 2 byte, dan '€' (U+20AC) memakan 3 byte. Total panjang byte adalah 1+2+3 = 6 byte, padahal hanya ada 3 karakter Unicode."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch27-q1-stream"
+  question="Mengapa kamu dilarang memanggil wprintf() setelah sebelumnya sudah memanggil printf() pada stdout yang sama?"
+  options={[
+    {
+      label: "Karena pemanggilan printf() pertama sudah mengunci orientasi stream stdout menjadi byte-oriented, sehingga fungsi wide-oriented gagal/UB pada stream itu.",
+      feedback: "Benar! Di C setiap stream terkunci ke orientasi byte atau wide pada operasi I/O pertamanya dan tidak boleh dicampur tanpa freopen()."
+    },
+    {
+      label: "Karena wprintf() hanya bisa menulis ke file, bukan ke terminal stdout.",
+      feedback: "Salah. wprintf() memang dirancang menulis ke stdout, asalkan stdout belum dipakai oleh fungsi berorientasi byte lebih dulu."
+    },
+    {
+      label: "Karena printf() otomatis menutup stdout setiap kali selesai mencetak baris baru.",
+      feedback: "Salah. printf() cuma mengunci orientasi stream, tidak menutupnya."
+    }
+  ]}
+  correctIndex={0}
+/>

@@ -1,0 +1,199 @@
+---
+bookId: "understanding-c"
+chapterId: "ch28"
+chapterNumber: 28
+slug: "28-keluar-dari-program"
+title: "Mengakhiri Program"
+originalTitle: "Exiting a Program"
+part: "Bagian V: Aliran Kontrol, Konkurensi & Standar Modern"
+sourceFile: "upstream/bgc/src/bgc_part_2300_exit.md"
+sourceCommit: "bfcff690122302c532984e0107199e93f4ce38cf"
+coverageStatus: "Complete"
+prerequisites: ["ch18"]
+learningObjectives:
+  - "Membedakan mekanisme penghentian normal (return dari main, exit()) dengan keluar cepat atau darurat (quick_exit, _Exit, abort)."
+  - "Mendaftarkan fungsi pembersih otomatis saat program selesai memakai atexit() dan at_quick_exit() dengan urutan eksekusi LIFO."
+  - "Memakai assert() untuk memverifikasi invariant saat debugging serta menonaktifkannya lewat NDEBUG."
+---
+
+import TextbookLayer from "@/components/learning/TextbookLayer.astro";
+import BehaviorBadge from "@/components/learning/BehaviorBadge.astro";
+import OpeningQuestion from "@/components/learning/OpeningQuestion.astro";
+import UnderTheHood from "@/components/learning/UnderTheHood.astro";
+import { HandsOnLab } from "@/components/learning/HandsOnLab";
+import { KnowledgeCheck } from "@/components/quizzes/KnowledgeCheck";
+
+<OpeningQuestion
+  question="Saat kamu memanggil exit(1), quick_exit(1), _Exit(1), atau abort(), keempatnya sama-sama menghentikan proses. Bedanya, apa nasib buffer FILE* yang belum sempat ditulis ke disk serta handler atexit() di masing-masing fungsi itu?"
+/>
+
+<TextbookLayer sourceRef="ch28-intro" title="Berbagai Jalur Mengakhiri Proses">
+
+Selain selesai secara alami di ujung `main()`, C menyediakan beberapa fungsi penghentian proses di `<stdlib.h>` (plus `assert()` di `<assert.h>`) dengan tingkat "kebersihan" yang berbeda—dari pulang tertib sambil menguras seluruh buffer I/O hingga menghentikan proses seketika lewat sinyal fatal.
+
+</TextbookLayer>
+
+## Keluar Secara Normal (*Normal Exits*)
+<TextbookLayer sourceRef="ch28-s01" title="Apa yang Terjadi saat Program Keluar Normal?">
+
+Pada penghentian normal, pustaka standar C merapikan dua hal sebelum mengembalikan kendali ke sistem operasi:
+
+1. Semua fungsi yang didaftarkan melalui `atexit()` dijalankan.
+2. Seluruh `FILE *` stream yang masih terbuka otomatis di-*flush* (sisa data di buffer RAM ditulis ke terminal/disk) dan ditutup, serta berkas sementara `tmpfile()` dihapus.
+
+</TextbookLayer>
+
+### Kembali dari `main()`
+<TextbookLayer sourceRef="ch28-s02" title="Aturan Khusus Return Implisit di main()">
+
+<BehaviorBadge type="iso" /> Khusus untuk fungsi `main()` (dimulai sejak C99, **tidak** berlaku di fungsi lain mana pun), mencapai kurung tutup `}` tanpa `return` secara implisit setara dengan `return 0;` (`EXIT_SUCCESS`). Tetap tulis `return 0;` atau `return EXIT_SUCCESS;` secara eksplisit bila ingin gaya kode lebih tegas dan konsisten.
+
+</TextbookLayer>
+
+### `exit(status)`
+<TextbookLayer sourceRef="ch28-s03" title="Keluar Normal dari Kedalaman Fungsi Mana Pun">
+
+Memanggil `exit(status)` dari fungsi mana pun segera menjalankan prosedur keluar normal lengkap (handler `atexit()`, flush seluruh stream) dan meneruskan `status` ke OS sebagai exit code.
+
+</TextbookLayer>
+
+### *Exit Handlers* dengan `atexit()`
+<TextbookLayer sourceRef="ch28-s04" title="Urutan LIFO (Last-In, First-Out) Handler Pembersih">
+
+Fungsi `atexit(void (*func)(void))` mendaftarkan fungsi pembersih untuk dijalankan otomatis saat program keluar secara normal (`return` dari `main()` atau `exit()`). Jika lebih dari satu handler didaftarkan, eksekusinya berlangsung dalam urutan **terbalik** (**LIFO**):
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+void tutup_jaringan(void) { puts("1. Menutup socket jaringan"); }
+void tutup_log(void)      { puts("2. Menutup berkas log"); }
+
+int main(void)
+{
+    atexit(tutup_jaringan);
+    atexit(tutup_log);
+
+    puts("Program selesai...");
+    return 0;
+}
+// Output:
+// Program selesai...
+// 2. Menutup berkas log
+// 1. Menutup socket jaringan
+```
+
+</TextbookLayer>
+
+## Keluar Cepat dengan `quick_exit()` (C11)
+<TextbookLayer sourceRef="ch28-s05" title="Keluar tanpa Memicu Destruktor/Flush Penuh">
+
+<BehaviorBadge type="standard" /> Sejak **C11**, `quick_exit(status)` dan `at_quick_exit()` dirancang khusus untuk situasi seperti aplikasi *multithreaded* di mana thread lain mungkin masih aktif memakai heap/stdio sehingga cleanup penuh `atexit()` justru rawan menimbulkan crash:
+
+- Handler `atexit()` **tidak** dipanggil; hanya handler yang didaftarkan melalui `at_quick_exit()` yang jalan (juga berurutan LIFO).
+- Stream I/O terbuka **tidak** di-*flush* dan file sementara mungkin tidak dihapus.
+
+</TextbookLayer>
+
+## Keluar Seketika Tanpa Cleanup: `_Exit()`
+<TextbookLayer sourceRef="ch28-s06" title="Menghentikan Proses Langsung ke Kernel">
+
+`_Exit(status)` langsung menghentikan proses detik itu juga tanpa memanggil `atexit()`, tanpa `at_quick_exit()`, dan tanpa menguras buffer `FILE *`. Fungsi ini wajib dipakai, misalnya, pada cabang anak (*child process*) setelah `fork()` di Linux yang gagal menjalankan `execve()`—agar child process tidak ikut menguras buffer atau menghapus resource milik parent process!
+
+</TextbookLayer>
+
+## Memeriksa Asumsi Developer: `assert()`
+<TextbookLayer sourceRef="ch28-s07" title="Menangkap Invariant yang Tidak Mungkin Terjadi">
+
+Makro `assert(ekspresi)` di `<assert.h>` menguji asumsi internal (*invariant*) selama fase pengembangan. Jika `ekspresi` bernilai `0` (`false`), `assert()` mencetak berkas, nomor baris, nama fungsi, dan teks kondisi ke `stderr`, lalu memanggil `abort()`:
+
+```c
+#include <assert.h>
+
+void proses_usia(int usia)
+{
+    assert(usia >= 0); // Jika negatif, program langsung berhenti di baris ini!
+    // ...
+}
+```
+
+Jangan pernah menaruh ekspresi berefek samping (seperti `assert(proses_penting() == 0);`) di dalam `assert()`, karena saat kompilasi rilis memakai flag `-DNDEBUG`, seluruh pernyataan `assert(...)` dihapus bersih oleh preprocessor!
+
+</TextbookLayer>
+
+## Penghentian Abnormal: `abort()`
+<TextbookLayer sourceRef="ch28-s08" title="Membangkitkan Sinyal SIGABRT dan Core Dump">
+
+`abort()` menandakan kondisi kritis atau korupsi internal fatal sehingga proses tidak layak berlanjut. Ia membangkitkan sinyal **`SIGABRT`** yang langsung menghentikan proses secara abnormal (tanpa jaminan flush buffer). Di Linux/Unix, jika konfigurasi sistem (`ulimit -c`) mengizinkan, OS dapat menghasilkan berkas **core dump** berisi potret lengkap RAM proses untuk diaudit *post-mortem* di debugger GDB.
+
+</TextbookLayer>
+
+<UnderTheHood
+  title="Bagaimana System Call exit_group() Kernel Linux dan glibc Bekerja?"
+  assumptions="Linux x86-64 ELF, glibc, syscalls exit_group (231)"
+>
+
+Saat `main()` selesai atau `exit(code)` dipanggil, pustaka C (`glibc`) menjalankan seluruh antrean `atexit()` dalam urutan LIFO, memanggil `fflush(NULL)` pada setiap `FILE *` terbuka, barulah mengeksekusi system call kernel Linux `exit_group(code)`. Sebaliknya, `_Exit(code)` langsung menembak syscall `exit_group(code)` tanpa melewati lapisan `glibc` sama sekali—jadi teks yang masih berada di buffer `stdout` (tanpa `\n`) akan ikut menguap!
+
+</UnderTheHood>
+
+<HandsOnLab
+  client:visible
+  labId="lab-ch28-exit-lifo"
+  title="Menguji Urutan LIFO atexit() vs Perbedaan Buffer pada exit() dan _Exit()"
+  goal="Membuktikan bahwa atexit() dijalankan secara LIFO (Last-In First-Out) sekaligus melihat bagaimana _Exit() melewatkan flush stdout yang ter-buffer."
+  filename="uji_exit.c"
+  steps={[
+    "Buat berkas uji_exit.c di WSL ~/belajar-c.",
+    "Kompilasi dan jalankan tanpa argumen, lalu jalankan lagi dengan argumen 'paksa'."
+  ]}
+  starterCode={`#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void cleanup_a(void) { puts("[handler A] Membersihkan koneksi A"); }
+static void cleanup_b(void) { puts("[handler B] Membersihkan log B"); }
+
+int main(int argc, char **argv)
+{
+    atexit(cleanup_a);
+    atexit(cleanup_b);
+
+    if (argc > 1 && strcmp(argv[1], "paksa") == 0) {
+        printf("Pesan ini masih di buffer...");
+        _Exit(42);
+    }
+
+    puts("Keluar normal via main/exit:");
+    return 0;
+}`}
+  compileCommand="gcc -Wall -Wextra -std=c17 uji_exit.c -o uji_exit"
+  runCommand="./uji_exit; ./uji_exit paksa; echo status=$?"
+  predictionPrompt="Handler mana yang jalan duluan pada eksekusi pertama, dan apakah 'Pesan ini masih di buffer...' tercetak pada mode 'paksa'?"
+  expectedOutput={`Keluar normal via main/exit:
+[handler B] Membersihkan log B
+[handler A] Membersihkan koneksi A
+status=42`}
+  explanation="Saat keluar normal, cleanup_b (yang didaftarkan terakhir) jalan lebih dulu sebelum cleanup_a (LIFO). Pada mode 'paksa', _Exit(42) langsung mengakhiri proses via kernel tanpa menguras buffer stdout (karena tanpa \\n) dan tanpa memanggil handler atexit()."
+/>
+
+<KnowledgeCheck
+  client:visible
+  quizId="ch28-q1-atexit"
+  question="Kalau kamu mendaftarkan atexit(f1); lalu atexit(f2); dan kemudian memanggil quick_exit(0);, fungsi apa yang dieksekusi?"
+  options={[
+    {
+      label: "Tidak ada satu pun; f1 dan f2 diabaikan oleh quick_exit().",
+      feedback: "Benar! quick_exit() hanya menjalankan handler yang didaftarkan lewat at_quick_exit(), bukan atexit()."
+    },
+    {
+      label: "f2 lalu f1 dalam urutan terbalik.",
+      feedback: "Salah. Itu berlaku kalau kamu memanggil exit(0) atau return dari main(), bukan quick_exit(0)."
+    },
+    {
+      label: "f1 lalu f2.",
+      feedback: "Salah, baik dari sisi fungsi maupun urutannya: atexit() memakai LIFO dan diabaikan oleh quick_exit()."
+    }
+  ]}
+  correctIndex={0}
+/>
