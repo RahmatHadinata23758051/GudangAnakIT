@@ -1,0 +1,88 @@
+---
+export interface Props {
+  title: string;
+  kind?: "mistake" | "misconception";
+}
+
+const { title, kind = "mistake" } = Astro.props;
+const isMistake = kind === "mistake";
+---
+
+<div class={`common-mistake ${isMistake ? "is-mistake" : "is-misconception"}`}>
+  <div class="common-mistake-kicker">
+    {isMistake ? (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+        <line x1="12" y1="9" x2="12" y2="13"></line>
+        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+      </svg>
+    ) : (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5"></circle>
+        <line x1="12" y1="8" x2="12" y2="12"></line>
+        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+      </svg>
+    )}
+    <span>{isMistake ? "Perhatian · Jebakan umum" : "Klarifikasi · Miskonsepsi umum"}</span>
+  </div>
+  <div class="common-mistake-title">{title}</div>
+  <div class="common-mistake-body">
+    <slot />
+  </div>
+</div>
+
+<style>
+  .common-mistake {
+    margin: 1.5rem 0;
+    padding: 1rem 1.25rem;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  }
+
+  .common-mistake.is-mistake {
+    border-left: 2.5px solid var(--semantic-danger);
+    background-color: var(--semantic-danger-bg);
+  }
+
+  .common-mistake.is-misconception {
+    border-left: 2.5px solid var(--semantic-changed);
+    background-color: var(--semantic-changed-bg);
+  }
+
+  .common-mistake-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    margin-bottom: 0.35rem;
+  }
+
+  .common-mistake.is-mistake .common-mistake-kicker {
+    color: var(--semantic-danger);
+  }
+
+  .common-mistake.is-misconception .common-mistake-kicker {
+    color: var(--semantic-changed);
+  }
+
+  .common-mistake-kicker svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .common-mistake-title {
+    font-weight: 600;
+    font-size: 1.02rem;
+    margin-bottom: 0.45rem;
+    color: var(--text-primary);
+  }
+
+  .common-mistake-body {
+    font-size: 0.96rem;
+    color: var(--text-primary);
+  }
+
+  .common-mistake-body :global(p:last-child) {
+    margin-bottom: 0;
+  }
+</style>

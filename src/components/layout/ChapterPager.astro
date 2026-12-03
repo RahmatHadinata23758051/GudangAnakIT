@@ -1,0 +1,112 @@
+---
+import type { ChapterMeta } from "@/data/curriculum";
+import { withBase } from "@/lib/urls";
+
+export interface Props {
+  bookSlug?: string;
+  prev: ChapterMeta | null;
+  next: ChapterMeta | null;
+}
+
+const { bookSlug = "c", prev, next } = Astro.props;
+---
+
+<nav aria-label="Navigasi Antar Bab" class="chapter-pager">
+  {prev ? (
+    <a href={withBase(`/learn/${bookSlug}/${prev.slug}/`)} class="pager-link pager-prev">
+      <span class="pager-dir">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        <span>Bab Sebelumnya</span>
+      </span>
+      <span class="pager-title">
+        Bab {prev.chapterNumber}: {prev.title.replace(/^Bab 0:\s*/, "")}
+      </span>
+    </a>
+  ) : (
+    <div></div>
+  )}
+
+  {next ? (
+    <a href={withBase(`/learn/${bookSlug}/${next.slug}/`)} class="pager-link pager-next">
+      <span class="pager-dir pager-dir--next">
+        <span>Bab Berikutnya</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+          <polyline points="12 5 19 12 12 19"></polyline>
+        </svg>
+      </span>
+      <span class="pager-title">
+        Bab {next.chapterNumber}: {next.title.replace(/^Bab 0:\s*/, "")}
+      </span>
+    </a>
+  ) : (
+    <div></div>
+  )}
+</nav>
+
+<style>
+  .chapter-pager {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-top: 3.5rem;
+    padding-top: 1.75rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .pager-link {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-surface);
+    text-decoration: none;
+    color: var(--text-primary);
+    transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+  }
+
+  .pager-link:hover {
+    border-color: var(--border-strong);
+    background-color: var(--bg-subtle);
+  }
+
+  .pager-next {
+    text-align: right;
+    align-items: flex-end;
+  }
+
+  .pager-dir {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  .pager-dir svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .pager-title {
+    font-size: 0.98rem;
+    font-weight: 600;
+    color: var(--accent-primary);
+    line-height: 1.35;
+  }
+
+  @media (max-width: 640px) {
+    .chapter-pager {
+      grid-template-columns: 1fr;
+    }
+    .pager-next {
+      text-align: left;
+      align-items: flex-start;
+    }
+  }
+</style>

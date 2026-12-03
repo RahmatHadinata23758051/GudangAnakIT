@@ -1,0 +1,64 @@
+---
+export interface Props {
+  question: string;
+}
+
+const { question } = Astro.props;
+---
+
+<div class="opening-question">
+  <div class="opening-question-eyebrow">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5"></circle>
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+      <line x1="12" y1="17" x2="12.01" y2="17"></line>
+    </svg>
+    <span>Pertanyaan pemantik</span>
+  </div>
+  <p class="opening-question-prompt">{question}</p>
+  <div class="opening-question-body">
+    <slot />
+  </div>
+</div>
+
+<style>
+  .opening-question {
+    margin: 1.5rem 0;
+    padding: 0.95rem 1.25rem;
+    background-color: var(--bg-subtle);
+    border-left: 2.5px solid var(--border-strong);
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  }
+
+  .opening-question-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 0.35rem;
+  }
+
+  .opening-question-eyebrow svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .opening-question-prompt {
+    margin: 0 0 0.5rem;
+    font-size: 1.08rem;
+    font-weight: 600;
+    line-height: 1.42;
+    color: var(--text-primary);
+  }
+
+  .opening-question-body {
+    font-size: 0.94rem;
+    color: var(--text-secondary);
+  }
+
+  .opening-question-body :global(p:last-child) {
+    margin-bottom: 0;
+  }
+</style>

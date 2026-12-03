@@ -1,0 +1,360 @@
+---
+import LibraryLayout from "@/layouts/LibraryLayout.astro";
+import BookCover from "@/components/library/BookCover.astro";
+import { getAllPublishedBooks, PLATFORM_IDENTITY } from "@/data/books";
+import { getCurriculumForBook } from "@/data/curriculum";
+import { withBase } from "@/lib/urls";
+
+const books = getAllPublishedBooks();
+const cChapters = getCurriculumForBook("c").map((c) => ({
+  id: c.chapterId,
+  slug: c.slug,
+  num: c.chapterNumber,
+  title: c.title,
+}));
+---
+
+<LibraryLayout
+  title={PLATFORM_IDENTITY.brand}
+  description={`${PLATFORM_IDENTITY.brand} — ${PLATFORM_IDENTITY.tagline} ${PLATFORM_IDENTITY.description}`}
+  activeNav="home"
+>
+  <section class="home-intro">
+    <h1 class="home-title">{PLATFORM_IDENTITY.brand}</h1>
+    <p class="home-lead">
+      {PLATFORM_IDENTITY.tagline} Perpustakaan digital berbahasa Indonesia untuk mempelajari
+      pemrograman dan ilmu komputer dari prinsip dasar, terbuka tanpa akun ataupun iklan.
+    </p>
+
+    <button
+      type="button"
+      class="home-search-trigger"
+      id="home-open-search"
+      aria-label="Cari materi di seluruh buku (Ctrl+K)"
+    >
+      <span class="home-search-left">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7.5"></circle>
+          <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+        </svg>
+        <span class="home-search-text">Cari materi, bab, atau istilah pemrograman...</span>
+      </span>
+      <span class="home-search-shortcut">Ctrl+K</span>
+    </button>
+  </section>
+
+  <section
+    id="continue-reading-section"
+    class="continue-strip"
+    data-chapters={JSON.stringify(cChapters)}
+    hidden
+    aria-label="Lanjutkan Membaca"
+  >
+    <div class="continue-info">
+      <div class="continue-label">Lanjutkan membaca</div>
+      <div id="continue-chapter-title" class="continue-title"></div>
+      <div id="continue-progress-meta" class="continue-meta"></div>
+    </div>
+    <a id="continue-chapter-link" href={withBase("/learn/c/")} class="btn btn--primary">
+      Lanjutkan
+    </a>
+  </section>
+
+  <section class="home-collection" aria-labelledby="collection-heading">
+    <div class="collection-header">
+      <h2 id="collection-heading">Koleksi Buku</h2>
+      <a href={withBase("/library/")} class="collection-all-link">Perpustakaan</a>
+    </div>
+
+    <div class="publication-list">
+      {books.map((book) => (
+        <article class="publication-entry">
+          <a href={withBase(`/learn/${book.slug}/`)} class="publication-cover-link" tabindex="-1" aria-hidden="true">
+            <BookCover book={book} />
+          </a>
+
+          <div class="publication-body">
+            <div class="publication-meta">
+              <span>{book.category}</span>
+              <span aria-hidden="true">·</span>
+              <span>{book.difficulty}</span>
+              <span aria-hidden="true">·</span>
+              <span>{book.chapterCountLabel}</span>
+            </div>
+
+            <h3 class="publication-title">
+              <a href={withBase(`/learn/${book.slug}/`)}>{book.title}</a>
+            </h3>
+
+            <p class="publication-desc">{book.description}</p>
+
+            <div class="publication-action">
+              <a href={withBase(`/learn/${book.slug}/`)} class="btn btn--primary">
+                Mulai Membaca
+              </a>
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <script is:inline>
+    (function () {
+      var homeSearchBtn = document.getElementById("home-open-search");
+      if (homeSearchBtn) {
+        homeSearchBtn.addEventListener("click", function () {
+          var trigger = document.querySelector('[aria-label*="Cari materi di buku"]');
+          if (trigger) trigger.click();
+        });
+      }
+
+      try {
+        var sec = document.getElementById("continue-reading-section");
+        if (!sec) return;
+        var chaptersRaw = sec.getAttribute("data-chapters");
+        var chaptersList = chaptersRaw ? JSON.parse(chaptersRaw) : [];
+
+        var key = "gudanganakit:progress:v2:c";
+        var raw = localStorage.getItem(key);
+        if (!raw) {
+          var legacy = localStorage.getItem("understanding-c:progress:v1");
+          if (legacy) {
+            var parsedLegacy = JSON.parse(legacy);
+            parsedLegacy.version = 2;
+            parsedLegacy.bookId = "c";
+            parsedLegacy.bookmarks = Array.isArray(parsedLegacy.bookmarks) ? parsedLegacy.bookmarks : [];
+            localStorage.setItem(key, JSON.stringify(parsedLegacy));
+            raw = JSON.stringify(parsedLegacy);
+          }
+        }
+        if (!raw) return;
+        var p = JSON.parse(raw);
+        var doneCount = Array.isArray(p.completedChapters) ? p.completedChapters.length : 0;
+        var targetId = p.lastVisitedChapter || (Array.isArray(p.bookmarks) && p.bookmarks[0]) || null;
+        if (!targetId && doneCount === 0) return;
+
+        var chapter = chaptersList.find(function (c) { return c.id === targetId; }) || chaptersList[0];
+        if (!chapter) return;
+
+        var titleEl = document.getElementById("continue-chapter-title");
+        var metaEl = document.getElementById("continue-progress-meta");
+        var linkEl = document.getElementById("continue-chapter-link");
+        if (titleEl && metaEl && linkEl) {
+          titleEl.textContent = "Bab " + String(chapter.num).padStart(2, "0") + ": " + chapter.title.replace(/^Bab 0:\s*/, "");
+          metaEl.textContent = "Memahami Bahasa C · " + doneCount + " dari " + chaptersList.length + " bab selesai";
+          linkEl.setAttribute("href", "/learn/c/" + chapter.slug + "/");
+          sec.hidden = false;
+        }
+      } catch (_) {}
+    })();
+  </script>
+</LibraryLayout>
+
+<style>
+  .home-intro {
+    padding-bottom: 2.5rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .home-title {
+    margin: 0 0 0.75rem;
+    font-size: clamp(2rem, 3.6vw, 2.75rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.12;
+    color: var(--text-primary);
+  }
+
+  .home-lead {
+    margin: 0 0 1.65rem;
+    font-size: 1.08rem;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    max-width: 60ch;
+  }
+
+  .home-search-trigger {
+    width: 100%;
+    max-width: 480px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.68rem 0.95rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 0.92rem;
+    cursor: pointer;
+    transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  }
+
+  .home-search-trigger:hover {
+    border-color: var(--text-muted);
+    color: var(--text-secondary);
+  }
+
+  .home-search-left {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .home-search-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .home-search-left svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+
+  .home-search-shortcut {
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 640px) {
+    .home-search-shortcut {
+      display: none;
+    }
+  }
+
+  .continue-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .continue-label {
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--accent-primary);
+  }
+
+  .continue-title {
+    margin-top: 0.2rem;
+    font-size: 1.08rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .continue-meta {
+    margin-top: 0.15rem;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+  }
+
+  .home-collection {
+    padding-top: 2.5rem;
+  }
+
+  .collection-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.75rem;
+  }
+
+  .collection-header h2 {
+    margin: 0;
+    font-size: 1.32rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  .collection-all-link {
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  .collection-all-link:hover {
+    color: var(--text-primary);
+  }
+
+  .publication-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2.25rem;
+  }
+
+  .publication-entry {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2rem;
+    align-items: center;
+  }
+
+  .publication-cover-link {
+    display: block;
+    text-decoration: none;
+  }
+
+  .publication-body {
+    max-width: 58ch;
+  }
+
+  .publication-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.86rem;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+  }
+
+  .publication-title {
+    margin: 0 0 0.65rem;
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+
+  .publication-title a {
+    color: var(--text-primary);
+    text-decoration: none;
+  }
+
+  .publication-title a:hover {
+    color: var(--accent-primary);
+  }
+
+  .publication-desc {
+    margin: 0 0 1.25rem;
+    font-size: 1rem;
+    line-height: 1.65;
+    color: var(--text-secondary);
+  }
+
+  .publication-action {
+    display: flex;
+    align-items: center;
+  }
+
+  @media (max-width: 640px) {
+    .home-intro {
+      padding-bottom: 2rem;
+    }
+    .publication-entry {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+  }
+</style>

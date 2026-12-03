@@ -1,0 +1,469 @@
+---
+import TextbookLayout from "@/layouts/TextbookLayout.astro";
+import BookCover from "@/components/library/BookCover.astro";
+import { getAllPublishedBooks } from "@/data/books";
+import { getCurriculumForBook, PARTS_ORDER } from "@/data/curriculum";
+import { withBase } from "@/lib/urls";
+
+export function getStaticPaths() {
+  return getAllPublishedBooks().map((book) => ({
+    params: { bookSlug: book.slug },
+    props: { book },
+  }));
+}
+
+const { book } = Astro.props;
+const chapters = getCurriculumForBook(book.id);
+const totalMinutes = chapters.reduce((acc, ch) => acc + ch.estimatedMinutes, 0);
+const totalHours = Math.round(totalMinutes / 60);
+const serializedChapters = chapters.map((c) => ({
+  id: c.chapterId,
+  num: c.chapterNumber,
+  slug: c.slug,
+  title: c.title,
+}));
+---
+
+<TextbookLayout
+  title={book.title}
+  description={book.subtitle}
+  bookId={book.id}
+  showReadingModeToggle={false}
+>
+  <article class="prose-editorial">
+    <header class="book-hero">
+      <div class="book-hero-grid">
+        <div class="book-hero-cover">
+          <BookCover book={book} size="sm" />
+        </div>
+        <div class="book-hero-main">
+          <div class="book-hero-meta">
+            <span>{book.category}</span>
+            <span aria-hidden="true">·</span>
+            <span>{book.difficulty}</span>
+          </div>
+
+          <h1 class="book-hero-title">{book.title}</h1>
+
+          <p class="book-hero-sub">
+            {book.subtitle}. Ditulis dari prinsip dasar untuk menjelaskan hubungan langsung antara kode C,
+            layout memori, stack, heap, dan arsitektur CPU.
+          </p>
+
+          <div class="book-hero-actions">
+            <a href={withBase(`/learn/${book.slug}/00-dasar-komputer/`)} class="btn btn--primary">
+              Mulai dari Bab 0: Dasar Komputer
+            </a>
+            <a href={withBase(`/learn/${book.slug}/02-halo-dunia/`)} class="book-secondary-link">
+              Langsung ke Bab 2: Halo, Dunia! →
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <dl class="folio-specs" aria-label="Ringkasan Kurikulum">
+        <div class="folio-spec-item">
+          <dt>Kurikulum</dt>
+          <dd class="tabular-nums">{chapters.length} Bab</dd>
+        </div>
+        <div class="folio-spec-item">
+          <dt>Cakupan Topik</dt>
+          <dd class="tabular-nums">395 Subbab</dd>
+        </div>
+        <div class="folio-spec-item">
+          <dt>Estimasi Waktu</dt>
+          <dd class="tabular-nums">~{totalHours} Jam</dd>
+        </div>
+        <div class="folio-spec-item">
+          <dt>Lingkungan Praktik</dt>
+          <dd class="mono">GCC &amp; GDB</dd>
+        </div>
+      </dl>
+    </header>
+
+    <section id="book-resume-panel" class="resume-strip" hidden>
+      <div>
+        <div class="resume-label">Lanjutkan progres</div>
+        <div id="book-resume-title" class="resume-title"></div>
+        <div id="book-bookmark-list" class="resume-bookmarks"></div>
+      </div>
+      <a id="book-resume-link" href={withBase(`/learn/${book.slug}/00-dasar-komputer/`)} class="btn btn--primary">
+        Lanjutkan
+      </a>
+    </section>
+
+    <section class="book-section">
+      <h2>Cara Buku Ini Disusun</h2>
+      <p>
+        Buku ini tidak mengasumsikan pengalaman dengan <code>pointer</code>, alamat memori,
+        <code>stack</code>, <code>heap</code>, atau register CPU. Setiap bab memisahkan penjelasan
+        konsep bahasa C (<strong>Materi Inti</strong>) dari visualisasi memori, pertanyaan prediksi,
+        dan praktikum lokal VS Code + WSL Ubuntu (<strong>Pendamping Interaktif</strong>) yang bisa
+        disembunyikan kapan saja melalui tombol mode baca saat membuka bab.
+      </p>
+    </section>
+
+    <section class="book-section">
+      <h2>Daftar Bab Kurikulum</h2>
+      <p style="color: var(--text-secondary);">
+        Disusun bertahap dari <strong>Bab 0 (Dasar Komputer)</strong> lalu diikuti 41 bab kurikulum bahasa C.
+      </p>
+
+      {PARTS_ORDER.map((part) => {
+        const items = chapters.filter((c) => c.part === part);
+        if (items.length === 0) return null;
+        return (
+          <div class="curriculum-part">
+            <div class="curriculum-part-head">
+              <h3>{part}</h3>
+              <span class="curriculum-part-count">{items.length} bab</span>
+            </div>
+            <ul class="chapter-index-list">
+              {items.map((ch) => (
+                <li>
+                  <a href={withBase(`/learn/${book.slug}/${ch.slug}/`)} class="chapter-index-row">
+                    <span class="mono chapter-row-num">{String(ch.chapterNumber).padStart(2, "0")}</span>
+                    <span class="chapter-row-main">
+                      <span class="chapter-row-title">{ch.title.replace(/^Bab 0:\s*/, "")}</span>
+                      <span class="chapter-row-orig">{ch.originalTitle}</span>
+                    </span>
+                    <span class="chapter-row-time tabular-nums">~{ch.estimatedMinutes} mnt</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </section>
+
+    <section class="book-section colophon-section">
+      <h2>Detail Publikasi, Sumber &amp; Lisensi</h2>
+      <dl class="detail-list">
+        <div class="detail-row">
+          <dt>Versi &amp; Pembaruan</dt>
+          <dd class="mono">v{book.version} · {book.updatedAt}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Penulis / Tim Editorial</dt>
+          <dd>{book.author} ({book.completenessStatus})</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Prasyarat</dt>
+          <dd>{book.prerequisites.join(" ")}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Referensi Kurikulum</dt>
+          <dd>
+            <a href={book.sourceUrl} target="_blank" rel="noreferrer">{book.originalTitle}</a>{" "}
+            (<span class="mono">{book.sourceVersion}</span>, commit{" "}
+            <code class="mono">{book.sourceCommit?.slice(0, 12)}</code>)
+          </dd>
+        </div>
+        <div class="detail-row">
+          <dt>Lisensi &amp; Atribusi</dt>
+          <dd>{book.license.name}. {book.license.attribution} {book.license.notes}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Alat Bantu Buku</dt>
+          <dd class="detail-links">
+            <a href={withBase(`/learn/${book.slug}/glossary/`)}>Glosarium Istilah Teknis</a>
+            <span aria-hidden="true">·</span>
+            <a href={withBase(`/learn/${book.slug}/coverage/`)}>Audit Cakupan Materi</a>
+          </dd>
+        </div>
+      </dl>
+    </section>
+  </article>
+
+  <script is:inline define:vars={{ bookId: book.id, bookSlug: book.slug, serializedChapters }}>
+    (function () {
+      try {
+        var key = "gudanganakit:progress:v2:" + bookId;
+        var raw = localStorage.getItem(key) || (bookId === "c" ? localStorage.getItem("understanding-c:progress:v1") : null);
+        if (!raw) return;
+        var p = JSON.parse(raw);
+        var lastId = p.lastVisitedChapter;
+        var bookmarks = Array.isArray(p.bookmarks) ? p.bookmarks : [];
+        if (!lastId && bookmarks.length === 0) return;
+
+        var ch = serializedChapters.find(function (c) { return c.id === (lastId || bookmarks[0]); });
+        if (!ch) return;
+
+        var panel = document.getElementById("book-resume-panel");
+        var titleEl = document.getElementById("book-resume-title");
+        var linkEl = document.getElementById("book-resume-link");
+        var bmEl = document.getElementById("book-bookmark-list");
+        if (panel && titleEl && linkEl) {
+          titleEl.textContent = "Terakhir dibuka: Bab " + String(ch.num).padStart(2, "0") + " — " + ch.title.replace(/^Bab 0:\s*/, "");
+          linkEl.setAttribute("href", "/learn/" + bookSlug + "/" + ch.slug + "/");
+          if (bmEl && bookmarks.length > 0) {
+            bmEl.textContent = "Bookmark tersimpan: " + bookmarks.length + " bab";
+          }
+          panel.hidden = false;
+        }
+      } catch (_) {}
+    })();
+  </script>
+</TextbookLayout>
+
+<style>
+  .book-hero {
+    padding-bottom: 2rem;
+    margin-bottom: 2rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .book-hero-grid {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1.75rem;
+    align-items: center;
+    margin-bottom: 2rem;
+  }
+
+  .book-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+  }
+
+  .book-hero-title {
+    margin: 0 0 0.65rem;
+    font-size: clamp(1.9rem, 3.6vw, 2.55rem);
+    line-height: 1.14;
+    letter-spacing: -0.028em;
+    color: var(--text-primary);
+  }
+
+  .book-hero-sub {
+    margin: 0 0 1.35rem;
+    font-size: 1.02rem;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    max-width: 58ch;
+  }
+
+  .book-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 1.25rem;
+  }
+
+  .book-secondary-link {
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+
+  .book-secondary-link:hover {
+    color: var(--text-primary);
+  }
+
+  .folio-specs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 0;
+    padding: 1rem 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .folio-spec-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .folio-spec-item dt {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  .folio-spec-item dd {
+    margin: 0;
+    font-size: 1.04rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .resume-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+    margin-bottom: 2rem;
+    background-color: var(--bg-subtle);
+    border-left: 2.5px solid var(--accent-primary);
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  }
+
+  .resume-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--accent-primary);
+  }
+
+  .resume-title {
+    font-weight: 600;
+    margin-top: 0.18rem;
+    color: var(--text-primary);
+  }
+
+  .resume-bookmarks {
+    font-size: 0.84rem;
+    color: var(--text-muted);
+    margin-top: 0.12rem;
+  }
+
+  .book-section {
+    margin-bottom: 2.5rem;
+  }
+
+  .book-section h2 {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  .curriculum-part {
+    margin-top: 1.9rem;
+  }
+
+  .curriculum-part-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1.5px solid var(--border-subtle);
+  }
+
+  .curriculum-part-head h3 {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .curriculum-part-count {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+
+  .chapter-index-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .chapter-index-list li {
+    margin: 0;
+  }
+
+  .chapter-index-row {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.72rem 0.4rem;
+    border-bottom: 1px solid var(--border-subtle);
+    text-decoration: none;
+    color: var(--text-primary);
+    transition: background-color var(--dur-fast) ease;
+  }
+
+  .chapter-index-row:hover {
+    background-color: var(--bg-subtle);
+  }
+
+  .chapter-row-num {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+
+  .chapter-row-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.65rem;
+    min-width: 0;
+  }
+
+  .chapter-row-title {
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .chapter-index-row:hover .chapter-row-title {
+    color: var(--accent-primary);
+  }
+
+  .chapter-row-orig {
+    font-size: 0.84rem;
+    color: var(--text-muted);
+  }
+
+  .chapter-row-time {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .colophon-section {
+    padding-top: 2rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .detail-list {
+    margin: 1rem 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .detail-row {
+    display: grid;
+    grid-template-columns: 185px minmax(0, 1fr);
+    gap: 0.5rem 1.25rem;
+    font-size: 0.92rem;
+  }
+
+  .detail-row dt {
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  .detail-row dd {
+    margin: 0;
+    color: var(--text-secondary);
+    line-height: 1.55;
+  }
+
+  .detail-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  @media (max-width: 720px) {
+    .book-hero-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+    .folio-specs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .detail-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.15rem;
+    }
+  }
+</style>

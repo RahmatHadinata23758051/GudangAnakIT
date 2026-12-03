@@ -1,0 +1,280 @@
+---
+import LibraryLayout from "@/layouts/LibraryLayout.astro";
+import BookCover from "@/components/library/BookCover.astro";
+import { getAllPublishedBooks, PLATFORM_IDENTITY } from "@/data/books";
+import { withBase } from "@/lib/urls";
+
+const books = getAllPublishedBooks();
+const categories = Array.from(new Set(books.map((b) => b.category)));
+const difficulties = Array.from(new Set(books.map((b) => b.difficulty)));
+const statuses = Array.from(new Set(books.map((b) => b.publicationStatus)));
+---
+
+<LibraryLayout
+  title="Perpustakaan"
+  description={`Katalog buku & materi pembelajaran interaktif ${PLATFORM_IDENTITY.brand}.`}
+  activeNav="library"
+>
+  <header class="lib-header">
+    <h1 class="lib-title">Perpustakaan</h1>
+    <p class="lib-sub">
+      Katalog buku teks dan panduan teknis berbahasa Indonesia yang disusun terstruktur dari prinsip dasar.
+    </p>
+
+    <div class="lib-filters" role="region" aria-label="Filter Katalog Buku">
+      <label class="filter-field">
+        <span class="filter-label">Kategori</span>
+        <select id="filter-category">
+          <option value="">Semua Kategori</option>
+          {categories.map((cat) => (
+            <option value={cat}>{cat}</option>
+          ))}
+        </select>
+      </label>
+
+      <label class="filter-field">
+        <span class="filter-label">Tingkat</span>
+        <select id="filter-difficulty">
+          <option value="">Semua Tingkat</option>
+          {difficulties.map((d) => (
+            <option value={d}>{d}</option>
+          ))}
+        </select>
+      </label>
+
+      <label class="filter-field">
+        <span class="filter-label">Status</span>
+        <select id="filter-status">
+          <option value="">Semua Status</option>
+          {statuses.map((s) => (
+            <option value={s}>{s}</option>
+          ))}
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <div id="library-grid" class="library-list">
+    {books.map((book) => (
+      <article
+        class="catalog-item"
+        data-category={book.category}
+        data-difficulty={book.difficulty}
+        data-status={book.publicationStatus}
+      >
+        <a href={withBase(`/learn/${book.slug}/`)} class="catalog-cover-link" tabindex="-1" aria-hidden="true">
+          <BookCover book={book} size="sm" />
+        </a>
+
+        <div class="catalog-details">
+          <div class="catalog-meta">
+            <span>{book.category}</span>
+            <span aria-hidden="true">·</span>
+            <span>{book.difficulty}</span>
+            <span aria-hidden="true">·</span>
+            <span>{book.chapterCountLabel}</span>
+          </div>
+
+          <h2 class="catalog-title">
+            <a href={withBase(`/learn/${book.slug}/`)}>{book.title}</a>
+          </h2>
+
+          <p class="catalog-desc">{book.description}</p>
+
+          <div class="catalog-actions">
+            <a href={withBase(`/learn/${book.slug}/`)} class="btn btn--primary">
+              Buka Buku
+            </a>
+            <a href={withBase(`/learn/${book.slug}/00-dasar-komputer/`)} class="catalog-secondary-link">
+              Mulai dari Bab 0 →
+            </a>
+          </div>
+        </div>
+      </article>
+    ))}
+  </div>
+
+  <p id="library-empty" class="library-empty" hidden>
+    Tidak ada buku yang sesuai dengan kombinasi filter saat ini.
+  </p>
+
+  <script is:inline>
+    (function () {
+      var catEl = document.getElementById("filter-category");
+      var diffEl = document.getElementById("filter-difficulty");
+      var statEl = document.getElementById("filter-status");
+      var items = Array.from(document.querySelectorAll(".catalog-item"));
+      var emptyEl = document.getElementById("library-empty");
+
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var qCat = params.get("kategori");
+        if (qCat && catEl) catEl.value = qCat;
+      } catch (_) {}
+
+      function applyFilters() {
+        var c = catEl ? catEl.value : "";
+        var d = diffEl ? diffEl.value : "";
+        var s = statEl ? statEl.value : "";
+        var shown = 0;
+
+        items.forEach(function (el) {
+          var ok =
+            (!c || el.getAttribute("data-category") === c) &&
+            (!d || el.getAttribute("data-difficulty") === d) &&
+            (!s || el.getAttribute("data-status") === s);
+          el.hidden = !ok;
+          if (ok) shown++;
+        });
+        if (emptyEl) emptyEl.hidden = shown > 0;
+      }
+
+      [catEl, diffEl, statEl].forEach(function (sel) {
+        if (sel) sel.addEventListener("change", applyFilters);
+      });
+      applyFilters();
+    })();
+  </script>
+</LibraryLayout>
+
+<style>
+  .lib-header {
+    padding-bottom: 2rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .lib-title {
+    margin: 0 0 0.5rem;
+    font-size: clamp(1.85rem, 3.2vw, 2.35rem);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+
+  .lib-sub {
+    margin: 0 0 1.4rem;
+    color: var(--text-secondary);
+    max-width: 60ch;
+    font-size: 1rem;
+  }
+
+  .lib-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+
+  .filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 180px;
+  }
+
+  .filter-label {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .filter-field select {
+    padding: 0.48rem 0.72rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 0.88rem;
+  }
+
+  .library-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .catalog-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1.85rem;
+    align-items: center;
+    padding: 2rem 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .catalog-item[hidden] {
+    display: none;
+  }
+
+  .catalog-cover-link {
+    display: block;
+    text-decoration: none;
+  }
+
+  .catalog-details {
+    max-width: 58ch;
+  }
+
+  .catalog-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 0.45rem;
+  }
+
+  .catalog-title {
+    margin: 0 0 0.55rem;
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .catalog-title a {
+    color: var(--text-primary);
+    text-decoration: none;
+  }
+
+  .catalog-title a:hover {
+    color: var(--accent-primary);
+  }
+
+  .catalog-desc {
+    margin: 0 0 1.2rem;
+    color: var(--text-secondary);
+    line-height: 1.65;
+  }
+
+  .catalog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.15rem;
+  }
+
+  .catalog-secondary-link {
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+
+  .catalog-secondary-link:hover {
+    color: var(--text-primary);
+  }
+
+  .library-empty {
+    padding: 2.5rem 0;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  @media (max-width: 640px) {
+    .filter-field {
+      flex: 1 1 100%;
+    }
+    .catalog-item {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+  }
+</style>

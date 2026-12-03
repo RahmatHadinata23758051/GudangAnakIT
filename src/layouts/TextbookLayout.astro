@@ -1,0 +1,432 @@
+---
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/400-italic.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource-variable/jetbrains-mono";
+import "@/styles/textbook.css";
+import BaseHead from "@/components/layout/BaseHead.astro";
+import SiteHeader from "@/components/layout/SiteHeader.astro";
+import SidebarNav from "@/components/layout/SidebarNav.astro";
+import RightToc, { type HeadingItem } from "@/components/layout/RightToc.astro";
+import { WakeGlyph } from "@/components/visualizers/WakeGlyph";
+import { ACTIVE_BOOK_ID, BOOKS, PLATFORM_IDENTITY } from "@/data/books";
+import { withBase } from "@/lib/urls";
+
+export interface Props {
+  title: string;
+  description?: string;
+  bookId?: string;
+  activeSlug?: string;
+  headings?: HeadingItem[];
+  showReadingModeToggle?: boolean;
+}
+
+const {
+  title,
+  description = "Buku teks interaktif pemrograman C, memori, dan arsitektur komputer berbahasa Indonesia.",
+  bookId = ACTIVE_BOOK_ID,
+  activeSlug,
+  headings = [],
+  showReadingModeToggle = true,
+} = Astro.props;
+
+const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
+---
+
+<!doctype html>
+<html lang="id" data-theme="light" data-reading-mode="complete">
+  <head>
+    <BaseHead title={title} description={description} ogType="article" />
+  </head>
+  <body>
+    <div class="wake-bg" aria-hidden="true">
+      <WakeGlyph client:load cellSize={12} />
+    </div>
+
+    <div class="reading-progress-track" aria-hidden="true">
+      <div class="reading-progress-bar" id="reading-progress-bar"></div>
+    </div>
+
+    <SiteHeader
+      activeNav="learn"
+      activeBook={book}
+      hasSidebar={true}
+      showReadingModeToggle={showReadingModeToggle}
+    />
+
+    <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+    <div class="shell-grid">
+      <aside class="shell-sidebar" id="shell-sidebar">
+        <SidebarNav bookId={book.id} bookSlug={book.slug} activeSlug={activeSlug} />
+      </aside>
+
+      <main class="shell-main" data-pagefind-body>
+        <slot />
+      </main>
+
+      <div class="shell-toc">
+        <RightToc headings={headings} />
+      </div>
+    </div>
+
+    <footer class="book-footer">
+      <div class="book-footer-inner">
+        <div class="book-footer-left">
+          <span class="book-footer-brand">{book.title} · {PLATFORM_IDENTITY.brand}</span>
+          <p class="book-footer-attr">
+            {book.license.attribution} Referensi:{" "}
+            <a href={book.sourceUrl} target="_blank" rel="noreferrer">{book.originalTitle}</a>{" "}
+            ({book.sourceVersion}).
+          </p>
+        </div>
+        <nav class="book-footer-links" aria-label="Navigasi Buku">
+          <a href={withBase("/")}>Beranda</a>
+          <a href={withBase("/library/")}>Perpustakaan</a>
+          <a href={withBase(`/learn/${book.slug}/glossary/`)}>Glosarium</a>
+          <a href={withBase(`/learn/${book.slug}/coverage/`)}>Audit Cakupan</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script is:inline define:vars={{ activeBookId: book.id }}>
+      (function () {
+        const root = document.documentElement;
+        const themeBtn = document.getElementById("theme-toggle-btn");
+        const modeBtn = document.getElementById("reading-mode-btn");
+        const modeLabel = document.getElementById("reading-mode-label");
+        const sidebarBtn = document.getElementById("sidebar-toggle-btn");
+        const sidebar = document.getElementById("shell-sidebar");
+        const backdrop = document.getElementById("sidebar-backdrop");
+        const progressBar = document.getElementById("reading-progress-bar");
+        const progressKey = "gudanganakit:progress:v2:" + activeBookId;
+        const legacyKey = activeBookId === "c" ? "understanding-c:progress:v1" : null;
+
+        function loadBookProgress() {
+          try {
+            let raw = localStorage.getItem(progressKey);
+            if (!raw && legacyKey) {
+              raw = localStorage.getItem(legacyKey);
+              if (raw) {
+                const parsedLegacy = JSON.parse(raw);
+                parsedLegacy.version = 2;
+                parsedLegacy.bookId = activeBookId;
+                parsedLegacy.bookmarks = Array.isArray(parsedLegacy.bookmarks) ? parsedLegacy.bookmarks : [];
+                localStorage.setItem(progressKey, JSON.stringify(parsedLegacy));
+                return parsedLegacy;
+              }
+            }
+            return raw ? JSON.parse(raw) : null;
+          } catch (_) {
+            return null;
+          }
+        }
+
+        if (themeBtn) {
+          themeBtn.addEventListener("click", function () {
+            const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+            root.setAttribute("data-theme", next);
+            try {
+              localStorage.setItem("gudanganakit:theme", next);
+              localStorage.setItem("understanding-c:theme", next);
+            } catch (_) {}
+          });
+        }
+
+        function syncModeLabel() {
+          if (!modeLabel) return;
+          const m = root.getAttribute("data-reading-mode");
+          modeLabel.textContent = m === "textbook-only" ? "Mode: Fokus Materi Inti" : "Mode: Lengkap";
+        }
+        syncModeLabel();
+
+        if (modeBtn) {
+          modeBtn.addEventListener("click", function () {
+            const cur = root.getAttribute("data-reading-mode");
+            const next = cur === "textbook-only" ? "complete" : "textbook-only";
+            root.setAttribute("data-reading-mode", next);
+            try {
+              const data = loadBookProgress() || {
+                version: 2,
+                bookId: activeBookId,
+                completedChapters: [],
+                completedLabs: [],
+                answeredQuizzes: {},
+                bookmarks: [],
+                lastVisitedChapter: null,
+              };
+              data.readingMode = next;
+              localStorage.setItem(progressKey, JSON.stringify(data));
+            } catch (_) {}
+            syncModeLabel();
+          });
+        }
+
+        function closeDrawer() {
+          if (!sidebar || !sidebarBtn) return;
+          sidebar.classList.remove("is-open");
+          sidebarBtn.setAttribute("aria-expanded", "false");
+          if (backdrop) backdrop.classList.remove("is-open");
+        }
+
+        if (sidebarBtn && sidebar) {
+          sidebarBtn.addEventListener("click", function () {
+            const open = sidebar.classList.toggle("is-open");
+            sidebarBtn.setAttribute("aria-expanded", String(open));
+            if (backdrop) backdrop.classList.toggle("is-open", open);
+          });
+        }
+        if (backdrop) {
+          backdrop.addEventListener("click", closeDrawer);
+        }
+
+        // Sync sidebar progress & bookmarks
+        try {
+          const p = loadBookProgress();
+          if (p) {
+            const done = Array.isArray(p.completedChapters) ? p.completedChapters : [];
+            const marks = Array.isArray(p.bookmarks) ? p.bookmarks : [];
+            const totalDots = document.querySelectorAll("[data-done-indicator]");
+            totalDots.forEach(function (el) {
+              const cid = el.getAttribute("data-done-indicator");
+              if (cid && done.includes(cid)) {
+                el.classList.add("is-done");
+                el.setAttribute("title", "Sudah selesai");
+              }
+              if (cid && marks.includes(cid)) {
+                el.classList.add("is-bookmarked");
+              }
+            });
+            const countEl = document.getElementById("sidebar-progress-count");
+            const pctEl = document.getElementById("sidebar-progress-pct");
+            const fillEl = document.getElementById("sidebar-progress-fill");
+            if (totalDots.length > 0) {
+              const pct = Math.round((done.length / totalDots.length) * 100);
+              if (countEl) countEl.textContent = done.length + " / " + totalDots.length;
+              if (pctEl) pctEl.textContent = pct + "%";
+              if (fillEl) fillEl.style.width = pct + "%";
+            }
+          }
+        } catch (_) {}
+
+        // Reading progress bar on scroll
+        if (progressBar) {
+          var updateProgress = function () {
+            var docH = document.documentElement.scrollHeight - window.innerHeight;
+            var pct = docH > 20 ? Math.min(100, Math.max(0, (window.scrollY / docH) * 100)) : 0;
+            progressBar.style.width = pct.toFixed(1) + "%";
+          };
+          window.addEventListener("scroll", updateProgress, { passive: true });
+          updateProgress();
+        }
+
+        // Upgrade markdown <pre> specimens inside textbook prose
+        try {
+          document.querySelectorAll(".prose-editorial pre").forEach(function (pre) {
+            if (pre.closest("astro-island") || pre.closest(".code-block-frame")) return;
+            var codeEl = pre.querySelector("code");
+            var langAttr = pre.getAttribute("data-language") || (codeEl && codeEl.className.match(/language-([a-z0-9_-]+)/i)?.[1]) || "c";
+            var label = langAttr.toUpperCase() === "PLAINTEXT" ? "TEKS" : langAttr.toUpperCase();
+
+            var frame = document.createElement("div");
+            frame.className = "code-block-frame";
+
+            var header = document.createElement("div");
+            header.className = "code-block-header";
+            header.innerHTML = "<span>" + label + "</span>";
+
+            var copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "code-copy-btn";
+            copyBtn.textContent = "Salin";
+            copyBtn.setAttribute("aria-label", "Salin kode");
+            copyBtn.addEventListener("click", function () {
+              var text = pre.textContent || "";
+              if (navigator.clipboard) {
+                navigator.clipboard.writeText(text).then(function () {
+                  copyBtn.textContent = "Tersalin";
+                  setTimeout(function () {
+                    copyBtn.textContent = "Salin";
+                  }, 1500);
+                }).catch(function () {});
+              }
+            });
+
+            header.appendChild(copyBtn);
+            pre.parentNode.insertBefore(frame, pre);
+            frame.appendChild(header);
+            frame.appendChild(pre);
+          });
+        } catch (_) {}
+      })();
+    </script>
+  </body>
+</html>
+
+<style>
+  .wake-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    opacity: 0.55;
+  }
+
+  .reading-progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 60;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .reading-progress-bar {
+    height: 100%;
+    width: 0%;
+    background-color: var(--accent-primary);
+    transition: width 80ms linear;
+  }
+
+  .sidebar-backdrop {
+    display: none;
+    position: fixed;
+    top: var(--header-height);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 35;
+    background: rgba(12, 14, 18, 0.45);
+  }
+
+  .sidebar-backdrop.is-open {
+    display: block;
+  }
+
+  .shell-grid {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--toc-width);
+    max-width: 1400px;
+    margin: 0 auto;
+    align-items: start;
+  }
+
+  .shell-sidebar {
+    position: sticky;
+    top: var(--header-height);
+    height: calc(100vh - var(--header-height));
+    overflow-y: auto;
+    padding: 1.25rem 0.9rem 2.25rem;
+    background-color: var(--bg-canvas);
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  .shell-main {
+    padding: 2.5rem 2.75rem 4.5rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .shell-main > :global(*) {
+    width: 100%;
+    max-width: 760px;
+  }
+
+  .shell-toc {
+    position: sticky;
+    top: var(--header-height);
+    max-height: calc(100vh - var(--header-height));
+    overflow-y: auto;
+    padding: 2.25rem 1rem;
+  }
+
+  .book-footer {
+    position: relative;
+    z-index: 1;
+    background-color: var(--bg-surface);
+    border-top: 1px solid var(--border-subtle);
+    padding: 1.75rem 1.5rem;
+  }
+
+  .book-footer-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+  }
+
+  .book-footer-left {
+    max-width: 66ch;
+  }
+
+  .book-footer-brand {
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .book-footer-attr {
+    margin: 0.3rem 0 0;
+    line-height: 1.55;
+  }
+
+  .book-footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.15rem;
+  }
+
+  .book-footer-links a {
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  .book-footer-links a:hover {
+    color: var(--text-primary);
+  }
+
+  @media (max-width: 1200px) {
+    .shell-grid {
+      grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    }
+    .shell-toc {
+      display: none;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .shell-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .shell-sidebar {
+      display: none;
+      position: fixed;
+      top: var(--header-height);
+      left: 0;
+      width: min(300px, 86vw);
+      z-index: 50;
+      background-color: var(--bg-surface);
+      box-shadow: var(--shadow-lg);
+    }
+    .shell-sidebar.is-open {
+      display: block;
+    }
+    .shell-main {
+      padding: 1.75rem 1.1rem 3.25rem;
+    }
+  }
+</style>

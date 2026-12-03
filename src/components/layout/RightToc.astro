@@ -1,0 +1,115 @@
+---
+export interface HeadingItem {
+  depth: number;
+  slug: string;
+  text: string;
+}
+
+export interface Props {
+  headings: HeadingItem[];
+}
+
+const { headings } = Astro.props;
+const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
+---
+
+{filtered.length > 0 && (
+  <aside class="right-toc" aria-label="Daftar Isi Halaman">
+    <div class="right-toc-title">Di bab ini</div>
+    <ul id="right-toc-list">
+      {filtered.map((h) => (
+        <li class={h.depth === 3 ? "toc-sub" : ""}>
+          <a href={`#${h.slug}`} data-toc-slug={h.slug}>{h.text}</a>
+        </li>
+      ))}
+    </ul>
+  </aside>
+)}
+
+<script is:inline>
+  (function () {
+    var tocLinks = Array.from(document.querySelectorAll("[data-toc-slug]"));
+    if (tocLinks.length === 0) return;
+
+    var headings = tocLinks
+      .map(function (link) {
+        var id = link.getAttribute("data-toc-slug");
+        return id ? document.getElementById(id) : null;
+      })
+      .filter(Boolean);
+
+    if (headings.length === 0) return;
+
+    function setActive(id) {
+      tocLinks.forEach(function (link) {
+        link.classList.toggle("is-active", link.getAttribute("data-toc-slug") === id);
+      });
+    }
+
+    var observer = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            setActive(entry.target.id);
+          }
+        });
+      },
+      { rootMargin: "-76px 0px -70% 0px", threshold: 0.01 }
+    );
+
+    headings.forEach(function (h) {
+      observer.observe(h);
+    });
+    setActive(headings[0].id);
+  })();
+</script>
+
+<style>
+  .right-toc {
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+
+  .right-toc-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 0.65rem;
+  }
+
+  .right-toc ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-left: 1px solid var(--border-subtle);
+  }
+
+  .right-toc li {
+    margin: 0;
+  }
+
+  .right-toc a {
+    display: block;
+    padding: 0.28rem 0 0.28rem 0.85rem;
+    margin-left: -1px;
+    border-left: 2px solid transparent;
+    color: var(--text-muted);
+    text-decoration: none;
+    transition: color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  }
+
+  .right-toc li.toc-sub a {
+    padding-left: 1.35rem;
+    font-size: 0.78rem;
+  }
+
+  .right-toc a:hover {
+    color: var(--text-primary);
+  }
+
+  .right-toc a.is-active {
+    color: var(--accent-primary);
+    border-left-color: var(--accent-primary);
+    font-weight: 500;
+  }
+</style>

@@ -1,0 +1,19 @@
+---
+export interface Props {
+  type: "standard" | "impl" | "unspecified" | "ub";
+  label?: string;
+}
+
+const { type, label } = Astro.props;
+
+const DEFAULTS: Record<Props["type"], string> = {
+  standard: "Dijamin Standar ISO C",
+  impl: "Implementation-Defined",
+  unspecified: "Unspecified Behavior",
+  ub: "Undefined Behavior (UB)",
+};
+---
+
+<span class={`behavior-badge behavior-badge--${type}`}>
+  {label ?? DEFAULTS[type]}
+</span>

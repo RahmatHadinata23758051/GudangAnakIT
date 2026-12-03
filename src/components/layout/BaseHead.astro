@@ -1,0 +1,75 @@
+---
+import { PLATFORM_IDENTITY } from "@/data/books";
+import { withBase } from "@/lib/urls";
+
+export interface Props {
+  title: string;
+  description?: string;
+  ogType?: "website" | "article";
+  canonicalPath?: string;
+}
+
+const {
+  title,
+  description = PLATFORM_IDENTITY.description,
+  ogType = "website",
+  canonicalPath,
+} = Astro.props;
+
+const fullTitle =
+  title === PLATFORM_IDENTITY.brand
+    ? `${PLATFORM_IDENTITY.brand} — ${PLATFORM_IDENTITY.tagline}`
+    : `${title} — ${PLATFORM_IDENTITY.brand}`;
+
+const siteOrigin = (Astro.site?.toString() || "https://gudanganakit.pages.dev").replace(/\/$/, "");
+const pathname = canonicalPath ?? Astro.url.pathname;
+const canonicalUrl = `${siteOrigin}${pathname}`;
+const ogImageUrl = `${siteOrigin}${withBase("/branding/og-image.png")}`;
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{fullTitle}</title>
+<meta name="description" content={description} />
+<link rel="canonical" href={canonicalUrl} />
+
+<link rel="icon" type="image/webp" href={withBase("/branding/favicon.webp")} />
+<link rel="icon" href={withBase("/branding/favicon.ico")} sizes="any" />
+<link rel="apple-touch-icon" href={withBase("/branding/favicon.webp")} />
+
+<meta property="og:site_name" content={PLATFORM_IDENTITY.brand} />
+<meta property="og:title" content={fullTitle} />
+<meta property="og:description" content={description} />
+<meta property="og:type" content={ogType} />
+<meta property="og:locale" content="id_ID" />
+<meta property="og:url" content={canonicalUrl} />
+<meta property="og:image" content={ogImageUrl} />
+
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={fullTitle} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={ogImageUrl} />
+
+<script is:inline>
+  (function () {
+    try {
+      const theme =
+        localStorage.getItem("gudanganakit:theme") ||
+        localStorage.getItem("understanding-c:theme");
+      if (theme === "dark" || theme === "light") {
+        document.documentElement.setAttribute("data-theme", theme);
+      } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+      const rawProgress =
+        localStorage.getItem("gudanganakit:progress:v2:c") ||
+        localStorage.getItem("understanding-c:progress:v1");
+      if (rawProgress) {
+        const p = JSON.parse(rawProgress);
+        if (p && (p.readingMode === "complete" || p.readingMode === "textbook-only")) {
+          document.documentElement.setAttribute("data-reading-mode", p.readingMode);
+        }
+      }
+    } catch (_) {}
+  })();
+</script>

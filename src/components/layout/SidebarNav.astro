@@ -1,0 +1,280 @@
+---
+import { getCurriculumForBook, PARTS_ORDER } from "@/data/curriculum";
+import { withBase } from "@/lib/urls";
+
+export interface Props {
+  bookId?: string;
+  bookSlug?: string;
+  activeSlug?: string;
+}
+
+const { bookId = "c", bookSlug = "c", activeSlug } = Astro.props;
+const chapters = getCurriculumForBook(bookId);
+const baseLearn = withBase(`/learn/${bookSlug}/`);
+---
+
+<nav aria-label="Daftar Isi Kurikulum" class="sidebar-nav">
+  <div class="sidebar-progress" id="sidebar-progress-box">
+    <div class="sidebar-progress-top">
+      <span class="sidebar-progress-label">Progres</span>
+      <span class="sidebar-progress-metrics tabular-nums">
+        <span id="sidebar-progress-count">0 / {chapters.length}</span>
+        <span class="sidebar-progress-pct" id="sidebar-progress-pct">0%</span>
+      </span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="sidebar-progress-fill" style="width: 0%"></div>
+    </div>
+  </div>
+
+  <div class="sidebar-links-top">
+    <a href={baseLearn} class={activeSlug ? "" : "is-active"}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+      </svg>
+      <span>Ikhtisar Buku</span>
+    </a>
+    <a href={withBase(`/learn/${bookSlug}/glossary/`)}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+      </svg>
+      <span>Glosarium</span>
+    </a>
+    <a href={withBase(`/learn/${bookSlug}/coverage/`)}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 11l3 3L22 4"></path>
+        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+      </svg>
+      <span>Audit Cakupan</span>
+    </a>
+    <a href={withBase("/")} class="sidebar-mobile-only">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+      </svg>
+      <span>Beranda</span>
+    </a>
+    <a href={withBase("/library/")} class="sidebar-mobile-only">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path>
+      </svg>
+      <span>Perpustakaan</span>
+    </a>
+  </div>
+
+  {PARTS_ORDER.map((part) => {
+    const items = chapters.filter((c) => c.part === part);
+    if (items.length === 0) return null;
+    return (
+      <div class="sidebar-group">
+        <div class="sidebar-group-title">{part}</div>
+        <ul>
+          {items.map((ch) => {
+            const isActive = ch.slug === activeSlug;
+            return (
+              <li>
+                <a
+                  href={withBase(`/learn/${bookSlug}/${ch.slug}/`)}
+                  class={`sidebar-chapter-link ${isActive ? "is-active" : ""}`}
+                  data-chapter-id={ch.chapterId}
+                >
+                  <span class="sidebar-ch-num tabular-nums">{String(ch.chapterNumber).padStart(2, "0")}</span>
+                  <span class="sidebar-ch-title">{ch.title.replace(/^Bab 0:\s*/, "")}</span>
+                  <span
+                    class="sidebar-done-dot"
+                    data-done-indicator={ch.chapterId}
+                    title="Belum selesai"
+                    aria-hidden="true"
+                  ></span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  })}
+</nav>
+
+<style>
+  .sidebar-nav {
+    font-size: 0.87rem;
+  }
+
+  .sidebar-progress {
+    padding: 0 0.45rem 0.9rem;
+    margin-bottom: 0.85rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .sidebar-progress-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .sidebar-progress-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .sidebar-progress-metrics {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+  }
+
+  .sidebar-progress-pct {
+    color: var(--accent-companion);
+    font-weight: 600;
+  }
+
+  .progress-track {
+    margin-top: 0.45rem;
+    height: 3px;
+    background-color: var(--border-subtle);
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background-color: var(--accent-companion);
+    border-radius: var(--radius-pill);
+    transition: width 0.25s var(--ease-out);
+  }
+
+  .sidebar-links-top {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    margin-bottom: 1.15rem;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .sidebar-links-top a {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.42rem 0.55rem;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    text-decoration: none;
+    font-weight: 500;
+    transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  }
+
+  .sidebar-links-top a svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    opacity: 0.75;
+  }
+
+  .sidebar-links-top a:hover,
+  .sidebar-links-top a.is-active {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+
+  .sidebar-links-top a.is-active {
+    color: var(--accent-primary);
+    font-weight: 600;
+  }
+
+  .sidebar-links-top a.sidebar-mobile-only {
+    display: none;
+  }
+
+  @media (max-width: 900px) {
+    .sidebar-links-top a.sidebar-mobile-only {
+      display: flex;
+    }
+  }
+
+  .sidebar-group {
+    margin-bottom: 1.35rem;
+  }
+
+  .sidebar-group-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 0.25rem 0.55rem;
+    margin-bottom: 0.2rem;
+  }
+
+  .sidebar-group ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.08rem;
+  }
+
+  .sidebar-chapter-link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.38rem 0.55rem;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    text-decoration: none;
+    line-height: 1.38;
+    transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  }
+
+  .sidebar-chapter-link:hover {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+
+  .sidebar-chapter-link.is-active {
+    background-color: var(--accent-primary-soft);
+    color: var(--accent-primary);
+    font-weight: 600;
+  }
+
+  .sidebar-ch-num {
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    width: 1.25rem;
+    flex-shrink: 0;
+  }
+
+  .sidebar-chapter-link.is-active .sidebar-ch-num {
+    color: var(--accent-primary);
+  }
+
+  .sidebar-ch-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sidebar-done-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border-strong);
+    flex-shrink: 0;
+    transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  }
+
+  .sidebar-done-dot.is-bookmarked:not(.is-done) {
+    border-color: var(--semantic-changed);
+    background-color: var(--semantic-changed-bg);
+  }
+
+  .sidebar-done-dot.is-done {
+    background-color: var(--semantic-ok);
+    border-color: var(--semantic-ok);
+  }
+</style>

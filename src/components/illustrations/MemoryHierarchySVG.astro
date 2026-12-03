@@ -1,0 +1,238 @@
+---
+export interface Props {
+  caption?: string;
+}
+
+const {
+  caption = "Hierarki memori komputer: semakin dekat ke inti CPU (L0), semakin cepat aksesnya namun semakin kecil kapasitasnya. Catatan: angka latensi adalah orde besaran ilustratif x86-64 modern.",
+} = Astro.props;
+
+const tiers = [
+  {
+    level: "L0",
+    title: "CPU Registers",
+    meta: "Ratusan byte · Di dalam inti core CPU",
+    latency: "~0.3 ns",
+    widthPct: 68,
+    barPct: 100,
+    tone: "changed",
+  },
+  {
+    level: "L1",
+    title: "L1 / L2 / L3 Cache (SRAM)",
+    meta: "KB hingga puluhan MB · Otomatis dikelola hardware",
+    latency: "~1–15 ns",
+    widthPct: 79,
+    barPct: 78,
+    tone: "primary",
+  },
+  {
+    level: "L2",
+    title: "Main Memory / RAM (DRAM)",
+    meta: "Satuan GB · Volatile (hilang saat daya mati)",
+    latency: "~60–100 ns",
+    widthPct: 90,
+    barPct: 45,
+    tone: "companion",
+  },
+  {
+    level: "L3",
+    title: "Secondary Storage (NVMe SSD / HDD)",
+    meta: "Ratusan GB – TB · Persisten di disk",
+    latency: "~μs – ms",
+    widthPct: 100,
+    barPct: 16,
+    tone: "neutral",
+  },
+] as const;
+---
+
+<figure class="mem-hierarchy-figure">
+  <div
+    class="mem-hierarchy-card"
+    role="img"
+    aria-label="Hierarki memori dari Register CPU (L0), L1/L2/L3 Cache (L1), RAM (L2), hingga NVMe SSD/HDD Storage (L3)"
+  >
+    <div class="mem-tier-stack">
+      {tiers.map((tier, idx) => (
+        <div
+          class={`mem-tier mem-tier--${tier.tone}`}
+          style={`--tier-w: ${tier.widthPct}%; --tier-bar: ${tier.barPct}%; --tier-delay: ${idx * 60}ms;`}
+        >
+          <div class="mem-tier-row">
+            <div class="mem-tier-left">
+              <span class="mono mem-tier-badge">{tier.level}</span>
+              <div class="mem-tier-copy">
+                <div class="mem-tier-title">{tier.title}</div>
+                <div class="mono mem-tier-meta">{tier.meta}</div>
+              </div>
+            </div>
+            <span class="mono mem-tier-latency">{tier.latency}</span>
+          </div>
+          <div class="mem-tier-meter" aria-hidden="true">
+            <div class="mem-tier-meter-fill"></div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+  <figcaption class="mem-hierarchy-caption">
+    {caption}
+  </figcaption>
+</figure>
+
+<style>
+  .mem-hierarchy-figure {
+    margin: 1.5rem 0;
+  }
+
+  .mem-hierarchy-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 1.1rem;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .mem-tier-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .mem-tier {
+    width: var(--tier-w);
+    max-width: 100%;
+    padding: 0.72rem 0.95rem 0.62rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-subtle);
+    transition:
+      transform var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) ease,
+      box-shadow var(--dur-fast) ease;
+  }
+
+  .mem-tier:hover {
+    transform: translateX(4px);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .mem-tier--changed {
+    background-color: color-mix(in srgb, var(--semantic-changed-bg) 78%, var(--bg-surface));
+    border-color: color-mix(in srgb, var(--semantic-changed) 58%, transparent);
+    --tier-accent: var(--semantic-changed);
+  }
+
+  .mem-tier--primary {
+    background-color: color-mix(in srgb, var(--accent-primary-soft) 82%, var(--bg-surface));
+    border-color: color-mix(in srgb, var(--accent-primary) 52%, transparent);
+    --tier-accent: var(--accent-primary);
+  }
+
+  .mem-tier--companion {
+    background-color: color-mix(in srgb, var(--accent-companion-soft) 82%, var(--bg-surface));
+    border-color: color-mix(in srgb, var(--accent-companion) 52%, transparent);
+    --tier-accent: var(--accent-companion);
+  }
+
+  .mem-tier--neutral {
+    background-color: var(--bg-subtle);
+    border-color: var(--border-strong);
+    --tier-accent: var(--text-muted);
+  }
+
+  .mem-tier-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+  }
+
+  .mem-tier-left {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .mem-tier-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    height: 24px;
+    padding: 0 0.45rem;
+    border-radius: 5px;
+    font-size: 0.72rem;
+    font-weight: 750;
+    background-color: var(--tier-accent);
+    color: #ffffff;
+    flex-shrink: 0;
+  }
+
+  :global([data-theme="dark"]) .mem-tier--changed .mem-tier-badge,
+  :global([data-theme="dark"]) .mem-tier--primary .mem-tier-badge,
+  :global([data-theme="dark"]) .mem-tier--companion .mem-tier-badge {
+    color: #0b0e14;
+  }
+
+  .mem-tier-copy {
+    min-width: 0;
+  }
+
+  .mem-tier-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.25;
+  }
+
+  .mem-tier-meta {
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+    line-height: 1.35;
+    margin-top: 0.12rem;
+  }
+
+  .mem-tier-latency {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--tier-accent);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mem-tier-meter {
+    margin-top: 0.5rem;
+    height: 3px;
+    width: 100%;
+    border-radius: var(--radius-pill);
+    background-color: color-mix(in srgb, var(--border-strong) 45%, transparent);
+    overflow: hidden;
+  }
+
+  .mem-tier-meter-fill {
+    height: 100%;
+    width: var(--tier-bar);
+    border-radius: var(--radius-pill);
+    background-color: var(--tier-accent);
+    transition: width 320ms var(--ease-out);
+  }
+
+  .mem-hierarchy-caption {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 720px) {
+    .mem-tier {
+      width: 100%;
+    }
+    .mem-tier-row {
+      align-items: flex-start;
+    }
+  }
+</style>

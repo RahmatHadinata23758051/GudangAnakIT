@@ -1,0 +1,15 @@
+---
+export interface Props {
+  id: string;
+  label?: string;
+}
+
+const { id, label } = Astro.props;
+---
+
+<aside class="textbook-footnote" id={id} data-footnote-id={id}>
+  <strong class="mono" style="font-size:0.8em; margin-right:0.35rem;">
+    [{label ?? id}]
+  </strong>
+  <slot />
+</aside>

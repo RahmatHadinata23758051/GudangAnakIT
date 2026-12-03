@@ -1,0 +1,188 @@
+---
+import TextbookLayout from "@/layouts/TextbookLayout.astro";
+import { getCollection } from "astro:content";
+import { getAllPublishedBooks } from "@/data/books";
+import { getCurriculumForBook } from "@/data/curriculum";
+import { withBase } from "@/lib/urls";
+import fs from "node:fs";
+import path from "node:path";
+
+export function getStaticPaths() {
+  return getAllPublishedBooks().map((book) => ({
+    params: { bookSlug: book.slug },
+    props: { book },
+  }));
+}
+
+const { book } = Astro.props;
+const chapters = getCurriculumForBook(book.id);
+
+const fundamentalEntries = await getCollection("fundamentals");
+const chapterEntries = await getCollection("chapters");
+const allEntries = new Map(
+  [...fundamentalEntries, ...chapterEntries]
+    .filter((e) => (e.data.bookId === "understanding-c" ? "c" : e.data.bookId) === book.id)
+    .map((e) => [e.data.chapterId, e.data])
+);
+
+let manifest: any = null;
+const manifestPath = path.resolve(process.cwd(), "upstream/manifest.json");
+if (fs.existsSync(manifestPath)) {
+  manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+}
+const manifestById = new Map<string, any>(
+  (manifest?.chapters ?? []).map((c: any) => [c.chapter_id, c])
+);
+
+const completeCount = chapters.filter(
+  (c) => allEntries.get(c.chapterId)?.coverageStatus === "Complete"
+).length;
+const totalSections = manifest?.chapters?.reduce(
+  (sum: number, c: any) => sum + (c.counts?.sections ?? 0),
+  0
+) ?? 395;
+---
+
+<TextbookLayout
+  title={`Audit Cakupan · ${book.title}`}
+  description={`Status kelengkapan topik buku ${book.title} terhadap silabus referensi.`}
+  bookId={book.id}
+  showReadingModeToggle={false}
+>
+  <article class="prose-editorial">
+    <header class="page-folio-head">
+      <div class="page-kicker">Verifikasi Kurikulum · {book.title}</div>
+      <h1 style="margin: 0 0 0.6rem; font-size: clamp(1.8rem, 3vw, 2.3rem);">
+        Audit Cakupan Kurikulum
+      </h1>
+      <p style="margin: 0; color: var(--text-secondary);">
+        Pemantauan cakupan seluruh topik teknis terhadap silabus referensi{" "}
+        <span class="mono">{book.sourceVersion}</span> (commit <code class="mono">{book.sourceCommit?.slice(0, 12)}</code>).
+      </p>
+    </header>
+
+    <dl class="coverage-summary-row">
+      <div class="coverage-stat">
+        <dt>Bab Lengkap</dt>
+        <dd class="tabular-nums">{completeCount} / {chapters.length}</dd>
+      </div>
+      <div class="coverage-stat">
+        <dt>Subbab Silabus</dt>
+        <dd class="tabular-nums">{totalSections} Topik</dd>
+      </div>
+      <div class="coverage-stat">
+        <dt>Versi Materi</dt>
+        <dd class="mono">v{book.version}</dd>
+      </div>
+    </dl>
+
+    {completeCount < chapters.length && (
+      <div class="coverage-warning">
+        Penyusunan bertahap masih berlangsung. Bab yang belum berstatus{" "}
+        <code>Complete</code> ditandai pada tabel di bawah.
+      </div>
+    )}
+
+    <table>
+      <thead>
+        <tr>
+          <th>Bab</th>
+          <th>Judul</th>
+          <th>Status</th>
+          <th>Cakupan Silabus</th>
+        </tr>
+      </thead>
+      <tbody>
+        {chapters.map((ch) => {
+          const entry = allEntries.get(ch.chapterId);
+          const status = entry?.coverageStatus ?? "Pending";
+          const m = manifestById.get(ch.chapterId);
+          const isComplete = status === "Complete";
+          return (
+            <tr>
+              <td class="mono" style="white-space: nowrap;">
+                {String(ch.chapterNumber).padStart(2, "0")}
+              </td>
+              <td>
+                <a href={withBase(`/learn/${book.slug}/${ch.slug}/`)} style="font-weight: 500;">
+                  {ch.title}
+                </a>
+                <div style="font-size:0.84rem; color:var(--text-muted);">
+                  {ch.originalTitle}
+                </div>
+              </td>
+              <td>
+                <span class={`status-text ${isComplete ? "is-complete" : ""}`}>
+                  {status}
+                </span>
+              </td>
+              <td class="tabular-nums" style="font-size:0.86rem; color: var(--text-secondary); white-space: nowrap;">
+                {m ? `${m.counts.sections} subbab` : "Modul Orisinal"}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </article>
+</TextbookLayout>
+
+<style>
+  .page-folio-head {
+    margin-bottom: 1.5rem;
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .page-kicker {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 0.4rem;
+  }
+
+  .coverage-summary-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 0 0 1.75rem;
+    padding: 0 0 1.25rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .coverage-stat dt {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+
+  .coverage-stat dd {
+    margin: 0.2rem 0 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .coverage-warning {
+    padding: 0.85rem 1rem;
+    margin-bottom: 1.25rem;
+    border-left: 2.5px solid var(--semantic-changed);
+    background-color: var(--semantic-changed-bg);
+    font-size: 0.92rem;
+  }
+
+  .status-text {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .status-text.is-complete {
+    color: var(--semantic-ok);
+  }
+
+  @media (max-width: 640px) {
+    .coverage-summary-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+  }
+</style>

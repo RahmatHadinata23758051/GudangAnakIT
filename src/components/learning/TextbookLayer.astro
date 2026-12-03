@@ -1,0 +1,61 @@
+---
+export interface Props {
+  sourceRef?: string;
+  title?: string;
+}
+
+const { sourceRef, title } = Astro.props;
+---
+
+<section
+  class="layer-textbook"
+  data-layer="textbook"
+  data-source-ref={sourceRef}
+  aria-label={title ? `Materi Inti: ${title}` : "Lapisan Materi Inti"}
+>
+  {title && (
+    <div class="layer-textbook-head">
+      <span class="layer-textbook-label">Materi Inti</span>
+      {sourceRef && (
+        <span class="mono layer-source-ref">{sourceRef}</span>
+      )}
+    </div>
+  )}
+  {title && (
+    <h3 class="layer-textbook-title">{title}</h3>
+  )}
+  <div class="layer-textbook__body">
+    <slot />
+  </div>
+</section>
+
+<style>
+  .layer-textbook-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .layer-textbook-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--accent-primary);
+  }
+
+  .layer-source-ref {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+  }
+
+  .layer-textbook-title {
+    margin: 0 0 0.8rem;
+    font-size: 1.24rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+</style>

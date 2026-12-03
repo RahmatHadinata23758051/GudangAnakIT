@@ -1,0 +1,57 @@
+---
+import { withBase } from "@/lib/urls";
+
+export interface Props {
+  bookSlug?: string;
+  objectives: string[];
+  prerequisites?: { slug: string; title: string }[];
+}
+
+const { bookSlug = "c", objectives, prerequisites = [] } = Astro.props;
+---
+
+<section class="layer-companion layer-companion--collapsible learning-roadmap" aria-label="Peta Belajar Bab Ini">
+  <div class="layer-badge layer-badge--companion">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"></circle>
+      <circle cx="12" cy="12" r="2.5"></circle>
+    </svg>
+    <span>Peta belajar bab ini</span>
+  </div>
+
+  {prerequisites.length > 0 && (
+    <p class="roadmap-prereq">
+      <strong>Prasyarat:</strong>{" "}
+      {prerequisites.map((p, idx) => (
+        <Fragment>
+          <a href={withBase(`/learn/${bookSlug}/${p.slug}/`)}>{p.title}</a>{idx < prerequisites.length - 1 ? ", " : ""}
+        </Fragment>
+      ))}
+    </p>
+  )}
+
+  <ul class="roadmap-list">
+    {objectives.map((item) => (
+      <li>{item}</li>
+    ))}
+  </ul>
+</section>
+
+<style>
+  .learning-roadmap {
+    margin-top: 1.25rem;
+  }
+
+  .roadmap-prereq {
+    margin: 0 0 0.75rem;
+    font-size: 0.92rem;
+    color: var(--text-secondary);
+  }
+
+  .roadmap-list {
+    margin-top: 0;
+    margin-bottom: 0;
+    font-size: 0.95rem;
+    color: var(--text-secondary);
+  }
+</style>

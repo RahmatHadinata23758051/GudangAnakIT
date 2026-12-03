@@ -1,0 +1,167 @@
+---
+import TextbookLayout from "@/layouts/TextbookLayout.astro";
+import { getAllPublishedBooks } from "@/data/books";
+import { GLOSSARY_TERMS } from "@/data/glossary";
+import { getCurriculumForBook } from "@/data/curriculum";
+import { withBase } from "@/lib/urls";
+
+export function getStaticPaths() {
+  return getAllPublishedBooks().map((book) => ({
+    params: { bookSlug: book.slug },
+    props: { book },
+  }));
+}
+
+const { book } = Astro.props;
+const chapters = getCurriculumForBook(book.id);
+const chapterBySlug = new Map(chapters.map((c) => [c.slug, c]));
+const categories = Array.from(new Set(GLOSSARY_TERMS.map((t) => t.category)));
+---
+
+<TextbookLayout
+  title={`Glosarium · ${book.title}`}
+  description={`Daftar istilah kunci untuk buku ${book.title} beserta definisi bahasa Indonesia.`}
+  bookId={book.id}
+  showReadingModeToggle={false}
+>
+  <article class="prose-editorial">
+    <header class="page-folio-head">
+      <div class="page-kicker">Referensi Istilah · {book.title}</div>
+      <h1 style="margin: 0 0 0.6rem; font-size: clamp(1.8rem, 3vw, 2.3rem);">
+        Glosarium Istilah Teknis
+      </h1>
+      <p style="margin: 0 0 1.2rem; color: var(--text-secondary);">
+        Istilah bahasa Inggris dipertahankan agar selaras dengan dokumentasi GCC, GDB, manual Linux
+        (<code>man</code>), serta standar ISO C.
+      </p>
+
+      <div class="glossary-filter-wrap">
+        <label for="glossary-filter-input" class="glossary-filter-label">
+          Saring istilah
+        </label>
+        <input
+          id="glossary-filter-input"
+          type="search"
+          placeholder="Cari istilah, mis. pointer, endianness, stack, UB..."
+          class="glossary-filter-input"
+        />
+      </div>
+    </header>
+
+    {categories.map((cat) => {
+      const items = GLOSSARY_TERMS.filter((t) => t.category === cat);
+      return (
+        <section class="glossary-cat-section" data-glossary-section>
+          <h2>{cat}</h2>
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 27%;">Istilah</th>
+                <th>Penjelasan</th>
+                <th style="width: 18%;">Bab</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const ch = chapterBySlug.get(item.introducedIn);
+                return (
+                  <tr data-glossary-row>
+                    <td>
+                      <strong>{item.term}</strong>
+                      {item.englishTerm && item.englishTerm !== item.term && (
+                        <div style="font-size:0.82rem; color: var(--text-muted);">
+                          {item.englishTerm}
+                        </div>
+                      )}
+                    </td>
+                    <td>{item.definition}</td>
+                    <td>
+                      {ch ? (
+                        <a href={withBase(`/learn/${book.slug}/${ch.slug}/`)} class="glossary-ch-link tabular-nums">
+                          Bab {String(ch.chapterNumber).padStart(2, "0")}
+                        </a>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      );
+    })}
+  </article>
+
+  <script is:inline>
+    (function () {
+      var input = document.getElementById("glossary-filter-input");
+      if (!input) return;
+      input.addEventListener("input", function () {
+        var q = input.value.trim().toLowerCase();
+        document.querySelectorAll("[data-glossary-section]").forEach(function (sec) {
+          var visibleRows = 0;
+          sec.querySelectorAll("[data-glossary-row]").forEach(function (row) {
+            var match = !q || (row.textContent || "").toLowerCase().includes(q);
+            row.style.display = match ? "" : "none";
+            if (match) visibleRows++;
+          });
+          sec.style.display = visibleRows > 0 ? "" : "none";
+        });
+      });
+    })();
+  </script>
+</TextbookLayout>
+
+<style>
+  .page-folio-head {
+    margin-bottom: 1.75rem;
+    padding-bottom: 1.35rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .page-kicker {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 0.4rem;
+  }
+
+  .glossary-filter-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .glossary-filter-label {
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .glossary-filter-input {
+    width: 100%;
+    padding: 0.6rem 0.85rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 0.94rem;
+  }
+
+  .glossary-filter-input:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+  }
+
+  .glossary-ch-link {
+    font-size: 0.86rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .glossary-ch-link:hover {
+    text-decoration: underline;
+  }
+</style>

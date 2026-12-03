@@ -1,0 +1,60 @@
+---
+export interface Props {
+  title?: string;
+  kind?:
+    | "intuition"
+    | "under-the-hood"
+    | "visualizer"
+    | "lab"
+    | "check"
+    | "mistake"
+    | "walkthrough"
+    | "review";
+  collapsible?: boolean;
+}
+
+const { title, kind = "intuition", collapsible = true } = Astro.props;
+
+const KIND_LABELS: Record<NonNullable<Props["kind"]>, string> = {
+  intuition: "Pendamping · Intuisi & Fondasi",
+  "under-the-hood": "Pendamping · Under the Hood",
+  visualizer: "Pendamping · Simulasi Visual",
+  lab: "Pendamping · Praktikum WSL & VS Code",
+  check: "Pendamping · Uji Pemahaman",
+  mistake: "Pendamping · Jebakan Umum",
+  walkthrough: "Pendamping · Bedah Kode",
+  review: "Pendamping · Ringkasan & Glosarium",
+};
+---
+
+<aside
+  class={`layer-companion ${collapsible ? "layer-companion--collapsible" : ""}`}
+  data-layer="companion"
+  data-kind={kind}
+>
+  <div class="layer-badge layer-badge--companion">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"></circle>
+      <path d="M12 8v4l3 2"></path>
+    </svg>
+    <span>{KIND_LABELS[kind]}</span>
+  </div>
+  {title && (
+    <h3 class="layer-companion-title">
+      {title}
+    </h3>
+  )}
+  <div class="layer-companion__body">
+    <slot />
+  </div>
+</aside>
+
+<style>
+  .layer-companion-title {
+    margin-top: 0.1rem;
+    margin-bottom: 0.8rem;
+    font-size: 1.16rem;
+    font-weight: 680;
+    color: var(--text-primary);
+  }
+</style>

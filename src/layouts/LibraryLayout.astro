@@ -1,0 +1,167 @@
+---
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/400-italic.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource-variable/jetbrains-mono";
+import "@/styles/textbook.css";
+import BaseHead from "@/components/layout/BaseHead.astro";
+import SiteHeader from "@/components/layout/SiteHeader.astro";
+import { WakeGlyph } from "@/components/visualizers/WakeGlyph";
+import { PLATFORM_IDENTITY } from "@/data/books";
+import { withBase } from "@/lib/urls";
+
+export interface Props {
+  title: string;
+  description?: string;
+  activeNav?: "home" | "library";
+}
+
+const {
+  title,
+  description = PLATFORM_IDENTITY.description,
+  activeNav = "home",
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="id" data-theme="light">
+  <head>
+    <BaseHead title={title} description={description} />
+  </head>
+  <body class="editorial-body">
+    <div class="wake-bg" aria-hidden="true">
+      <WakeGlyph client:load cellSize={12} />
+    </div>
+
+    <SiteHeader activeNav={activeNav} />
+
+    <main class="library-main" data-pagefind-body>
+      <div class="library-container">
+        <slot />
+      </div>
+    </main>
+
+    <footer class="platform-footer">
+      <div class="platform-footer-inner">
+        <div class="footer-brand-line">
+          <span class="footer-brand">{PLATFORM_IDENTITY.brand}</span>
+          <span class="footer-tagline">{PLATFORM_IDENTITY.tagline}</span>
+        </div>
+        <nav class="footer-links" aria-label="Tautan Platform">
+          <a href={withBase("/")}>Beranda</a>
+          <a href={withBase("/library/")}>Perpustakaan</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script is:inline>
+      (function () {
+        const root = document.documentElement;
+        const themeBtn = document.getElementById("theme-toggle-btn");
+
+        if (themeBtn) {
+          themeBtn.addEventListener("click", function () {
+            const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+            root.setAttribute("data-theme", next);
+            try {
+              localStorage.setItem("gudanganakit:theme", next);
+              localStorage.setItem("understanding-c:theme", next);
+            } catch (_) {}
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>
+
+<style>
+  .wake-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    opacity: 0.72;
+  }
+
+  .editorial-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  .library-main {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    padding: 3.25rem 1.5rem 4.5rem;
+  }
+
+  .library-container {
+    max-width: 920px;
+    margin: 0 auto;
+  }
+
+  .platform-footer {
+    position: relative;
+    z-index: 1;
+    background-color: var(--bg-surface);
+    border-top: 1px solid var(--border-subtle);
+    padding: 1.65rem 1.5rem;
+  }
+
+  .platform-footer-inner {
+    max-width: 920px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .footer-brand-line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+  }
+
+  .footer-brand {
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .footer-tagline {
+    font-size: 0.86rem;
+    color: var(--text-muted);
+  }
+
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    font-size: 0.88rem;
+  }
+
+  .footer-links a {
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  .footer-links a:hover {
+    color: var(--text-primary);
+  }
+
+  @media (max-width: 640px) {
+    .library-main {
+      padding: 2.25rem 1rem 3.25rem;
+    }
+    .platform-footer {
+      padding: 1.35rem 1rem;
+    }
+  }
+</style>

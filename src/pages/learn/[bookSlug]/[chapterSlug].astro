@@ -1,0 +1,316 @@
+---
+import TextbookLayout from "@/layouts/TextbookLayout.astro";
+import ChapterPager from "@/components/layout/ChapterPager.astro";
+import LearningObjectives from "@/components/learning/LearningObjectives.astro";
+import { getAllPublishedBooks } from "@/data/books";
+import { getAdjacentChapters, getCurriculumForBook } from "@/data/curriculum";
+import { withBase } from "@/lib/urls";
+import { getCollection, render } from "astro:content";
+
+export async function getStaticPaths() {
+  const fundamentals = await getCollection("fundamentals");
+  const chapters = await getCollection("chapters");
+  const entryByBookAndSlug = new Map(
+    [...fundamentals, ...chapters].map((entry) => {
+      const normalizedBookId =
+        entry.data.bookId === "understanding-c" ? "c" : entry.data.bookId;
+      return [`${normalizedBookId}:${entry.data.slug}`, entry];
+    })
+  );
+
+  return getAllPublishedBooks().flatMap((book) =>
+    getCurriculumForBook(book.id).map((meta) => ({
+      params: { bookSlug: book.slug, chapterSlug: meta.slug },
+      props: {
+        book,
+        meta,
+        entry: entryByBookAndSlug.get(`${book.id}:${meta.slug}`) ?? null,
+      },
+    }))
+  );
+}
+
+const { book, meta, entry } = Astro.props;
+const bookChapters = getCurriculumForBook(book.id);
+const { prev, next } = getAdjacentChapters(meta.slug, book.id);
+
+const rendered = entry ? await render(entry) : null;
+const Content = rendered?.Content;
+const headings = rendered?.headings ?? [];
+const status = entry?.data.coverageStatus ?? "Pending";
+const objectives = entry?.data.learningObjectives ?? [];
+const prerequisites = (entry?.data.prerequisites ?? meta.prerequisites)
+  .map((cid) => bookChapters.find((c) => c.chapterId === cid))
+  .filter((c): c is NonNullable<typeof c> => Boolean(c))
+  .map((c) => ({ slug: c.slug, title: c.title }));
+---
+
+<TextbookLayout
+  title={`Bab ${meta.chapterNumber}: ${meta.title.replace(/^Bab 0:\s*/, "")} · ${book.title}`}
+  description={`${meta.title} (${meta.originalTitle})`}
+  bookId={book.id}
+  activeSlug={meta.slug}
+  headings={headings}
+>
+  <article class="prose-editorial" data-chapter-id={meta.chapterId}>
+    <header class="chapter-header">
+      <div class="chapter-kicker">
+        <span>Bab {String(meta.chapterNumber).padStart(2, "0")}</span>
+        <span aria-hidden="true">·</span>
+        <span>{meta.part}</span>
+        <span aria-hidden="true">·</span>
+        <span class="tabular-nums">~{meta.estimatedMinutes} menit</span>
+      </div>
+
+      <h1 class="chapter-title">{meta.title}</h1>
+
+      <div class="chapter-sub-row">
+        <p class="chapter-source-line">
+          {meta.sourceFile ? (
+            <>
+              Referensi topik: <em>{meta.originalTitle}</em> · <code class="mono">{meta.sourceFile}</code>
+            </>
+          ) : (
+            <>Modul Fondasi Orisinal · {meta.originalTitle}</>
+          )}
+        </p>
+
+        <div class="chapter-header-controls">
+          <button
+            type="button"
+            class="chapter-action-btn"
+            id="chapter-bookmark-btn"
+            data-chapter-bookmark-btn={meta.chapterId}
+            aria-pressed="false"
+          >
+            Simpan Bookmark
+          </button>
+          <button
+            type="button"
+            class="chapter-action-btn"
+            id="chapter-complete-btn"
+            data-chapter-complete-btn={meta.chapterId}
+            aria-pressed="false"
+          >
+            Tandai Bab Selesai
+          </button>
+        </div>
+      </div>
+    </header>
+
+    {objectives.length > 0 && (
+      <LearningObjectives bookSlug={book.slug} objectives={objectives} prerequisites={prerequisites} />
+    )}
+
+    {Content ? (
+      <Content />
+    ) : (
+      <section class="layer-companion">
+        <div class="layer-badge layer-badge--companion">Status · {status}</div>
+        <p>
+          Bab ini sedang dalam antrean penyusunan materi inti berbahasa Indonesia dan laboratorium
+          pendamping interaktif.
+        </p>
+        <p style="margin-bottom: 0;">
+          Lihat daftar kelengkapan di halaman{" "}
+          <a href={withBase(`/learn/${book.slug}/coverage/`)}>Audit Cakupan Materi</a>.
+        </p>
+      </section>
+    )}
+
+    <ChapterPager bookSlug={book.slug} prev={prev} next={next} />
+  </article>
+
+  <script is:inline define:vars={{ bookId: book.id, chapterId: meta.chapterId }}>
+    (function () {
+      const STORAGE_KEY = "gudanganakit:progress:v2:" + bookId;
+      const LEGACY_KEY = bookId === "c" ? "understanding-c:progress:v1" : null;
+      const completeBtn = document.querySelector('[data-chapter-complete-btn="' + chapterId + '"]');
+      const bookmarkBtn = document.querySelector('[data-chapter-bookmark-btn="' + chapterId + '"]');
+      if (!completeBtn) return;
+
+      function emptyState() {
+        return {
+          version: 2,
+          bookId: bookId,
+          completedChapters: [],
+          completedLabs: [],
+          answeredQuizzes: {},
+          bookmarks: [],
+          lastVisitedChapter: null,
+          readingMode: "complete",
+        };
+      }
+
+      function load() {
+        try {
+          let raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw && LEGACY_KEY) {
+            raw = localStorage.getItem(LEGACY_KEY);
+            if (raw) {
+              const migrated = Object.assign(emptyState(), JSON.parse(raw), {
+                version: 2,
+                bookId: bookId,
+              });
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+              return migrated;
+            }
+          }
+          return raw ? Object.assign(emptyState(), JSON.parse(raw)) : emptyState();
+        } catch (_) {
+          return emptyState();
+        }
+      }
+
+      function save(data) {
+        try {
+          data.version = 2;
+          data.bookId = bookId;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch (_) {}
+      }
+
+      function syncUI(data) {
+        const done = Array.isArray(data.completedChapters) && data.completedChapters.includes(chapterId);
+        completeBtn.setAttribute("aria-pressed", String(done));
+        completeBtn.textContent = done ? "Bab Selesai Dibaca" : "Tandai Bab Selesai";
+        completeBtn.classList.toggle("is-done", done);
+
+        const marked = Array.isArray(data.bookmarks) && data.bookmarks.includes(chapterId);
+        if (bookmarkBtn) {
+          bookmarkBtn.setAttribute("aria-pressed", String(marked));
+          bookmarkBtn.textContent = marked ? "Tersimpan di Bookmark" : "Simpan Bookmark";
+          bookmarkBtn.classList.toggle("is-marked", marked);
+        }
+
+        const dot = document.querySelector('[data-done-indicator="' + chapterId + '"]');
+        if (dot) {
+          dot.classList.toggle("is-done", done);
+          dot.classList.toggle("is-bookmarked", marked);
+        }
+
+        const totalDots = document.querySelectorAll("[data-done-indicator]");
+        const countEl = document.getElementById("sidebar-progress-count");
+        const pctEl = document.getElementById("sidebar-progress-pct");
+        const fillEl = document.getElementById("sidebar-progress-fill");
+        const doneCount = Array.isArray(data.completedChapters) ? data.completedChapters.length : 0;
+        if (totalDots.length > 0) {
+          const pct = Math.round((doneCount / totalDots.length) * 100);
+          if (countEl) countEl.textContent = doneCount + " / " + totalDots.length;
+          if (pctEl) pctEl.textContent = pct + "%";
+          if (fillEl) fillEl.style.width = pct + "%";
+        }
+      }
+
+      const initial = load();
+      initial.lastVisitedChapter = chapterId;
+      save(initial);
+      syncUI(initial);
+
+      completeBtn.addEventListener("click", function () {
+        const current = load();
+        const list = Array.isArray(current.completedChapters) ? current.completedChapters : [];
+        current.completedChapters = list.includes(chapterId)
+          ? list.filter(function (id) { return id !== chapterId; })
+          : list.concat([chapterId]);
+        save(current);
+        syncUI(current);
+      });
+
+      if (bookmarkBtn) {
+        bookmarkBtn.addEventListener("click", function () {
+          const current = load();
+          const list = Array.isArray(current.bookmarks) ? current.bookmarks : [];
+          current.bookmarks = list.includes(chapterId)
+            ? list.filter(function (id) { return id !== chapterId; })
+            : list.concat([chapterId]);
+          save(current);
+          syncUI(current);
+        });
+      }
+    })();
+  </script>
+</TextbookLayout>
+
+<style>
+  .chapter-header {
+    margin-bottom: 1.85rem;
+    padding-bottom: 1.45rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .chapter-kicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 0.55rem;
+  }
+
+  .chapter-title {
+    margin: 0 0 0.7rem;
+    font-size: clamp(1.85rem, 3.2vw, 2.38rem);
+    line-height: 1.16;
+    color: var(--text-primary);
+  }
+
+  .chapter-sub-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+  }
+
+  .chapter-source-line {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+  }
+
+  .chapter-header-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .chapter-action-btn {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 0.7rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background-color: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) ease,
+      border-color var(--dur-fast) ease,
+      color var(--dur-fast) ease;
+  }
+
+  .chapter-action-btn:hover {
+    background-color: var(--bg-subtle);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .chapter-action-btn.is-done {
+    background-color: var(--semantic-ok-bg);
+    border-color: color-mix(in srgb, var(--semantic-ok) 35%, transparent);
+    color: var(--semantic-ok);
+  }
+
+  .chapter-action-btn.is-marked {
+    background-color: var(--accent-primary-soft);
+    border-color: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+    color: var(--accent-primary);
+  }
+</style>
