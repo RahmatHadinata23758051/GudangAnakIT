@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+.astro/
+dist/
+.vercel/
+.output/
+
+# Test & debug artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Upstream reference clone (reproducible from manifest/repo metadata; kept untracked to avoid nested git repo)
+upstream/bgc/
+
+# Temporary scratch files
+docs/tmp_*.txt
+*.log
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
