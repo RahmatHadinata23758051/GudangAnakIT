@@ -108,7 +108,7 @@ export const SearchModal: React.FC = () => {
             position: "fixed",
             inset: 0,
             zIndex: 100,
-            backgroundColor: "rgba(10, 12, 16, 0.56)",
+            backgroundColor: "rgba(15, 15, 14, 0.56)",
             display: "flex",
             justifyContent: "center",
             alignItems: "flex-start",
@@ -140,7 +140,7 @@ export const SearchModal: React.FC = () => {
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="var(--text-muted)"
+                stroke="var(--text-secondary)"
                 strokeWidth="1.9"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -153,24 +153,27 @@ export const SearchModal: React.FC = () => {
               <input
                 ref={inputRef}
                 type="search"
+                aria-label="Kata kunci pencarian materi"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Cari konsep, mis. pointer, malloc, little-endian, stack..."
                 style={{
                   flex: 1,
-                  padding: "0.35rem 0.25rem",
-                  fontSize: "0.96rem",
+                  minWidth: 0,
+                  padding: "0.4rem 0.45rem",
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "1rem",
                   border: "none",
+                  borderRadius: "4px",
                   backgroundColor: "transparent",
                   color: "var(--text-primary)",
-                  outline: "none",
                 }}
               />
               <button
                 type="button"
                 className="btn"
                 onClick={() => setOpen(false)}
-                style={{ minHeight: "30px", padding: "0.2rem 0.65rem", fontSize: "0.78rem" }}
+                style={{ minHeight: "34px", padding: "0.2rem 0.7rem", fontSize: "0.82rem" }}
               >
                 Tutup
               </button>
@@ -178,24 +181,24 @@ export const SearchModal: React.FC = () => {
 
             <div style={{ padding: "0.75rem 1rem", maxHeight: "55vh", overflowY: "auto" }}>
               {status === "ready" && !query.trim() && (
-                <p style={{ color: "var(--text-muted)", fontSize: "0.88rem", margin: "0.35rem 0" }}>
+                <p style={{ color: "var(--text-secondary)", fontSize: "0.92rem", margin: "0.35rem 0" }}>
                   Ketik kata kunci konsep, arsitektur memori, atau fungsi pustaka standar untuk membuka bab terkait.
                 </p>
               )}
               {status === "unavailable" && (
-                <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem", margin: 0 }}>
+                <p style={{ color: "var(--text-secondary)", fontSize: "0.92rem", margin: 0 }}>
                   Indeks pencarian statis dibuat saat production build (
                   <code className="mono">npm run build</code>). Gunakan daftar isi di sidebar saat
                   menjalankan mode dev.
                 </p>
               )}
               {status === "loading" && (
-                <p style={{ color: "var(--text-muted)", fontSize: "0.9rem", margin: "0.35rem 0" }}>
+                <p style={{ color: "var(--text-secondary)", fontSize: "0.92rem", margin: "0.35rem 0" }}>
                   Memuat indeks pencarian...
                 </p>
               )}
               {status === "ready" && query.trim() && results.length === 0 && (
-                <p style={{ color: "var(--text-muted)", fontSize: "0.9rem", margin: "0.35rem 0" }}>
+                <p style={{ color: "var(--text-secondary)", fontSize: "0.92rem", margin: "0.35rem 0" }}>
                   Tidak ada hasil untuk &ldquo;{query}&rdquo;.
                 </p>
               )}
@@ -206,18 +209,18 @@ export const SearchModal: React.FC = () => {
                   onClick={() => setOpen(false)}
                   style={{
                     display: "block",
-                    padding: "0.72rem 0.8rem",
+                    padding: "0.75rem 0.8rem",
                     borderRadius: "var(--radius-sm)",
                     borderBottom: "1px solid var(--border-subtle)",
                     textDecoration: "none",
                     color: "var(--text-primary)",
                   }}
                 >
-                  <div style={{ fontWeight: 600, color: "var(--accent-primary)", fontSize: "0.95rem" }}>
+                  <div style={{ fontWeight: 600, color: "var(--accent-primary)", fontSize: "0.96rem" }}>
                     {item.title}
                   </div>
                   <div
-                    style={{ fontSize: "0.84rem", color: "var(--text-secondary)", marginTop: "0.2rem", lineHeight: 1.5 }}
+                    style={{ fontSize: "0.88rem", color: "var(--text-secondary)", marginTop: "0.2rem", lineHeight: 1.5 }}
                     dangerouslySetInnerHTML={{ __html: item.excerpt }}
                   />
                 </a>

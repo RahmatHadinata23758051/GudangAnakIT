@@ -99,7 +99,9 @@ const baseLearn = withBase(`/learn/${bookSlug}/`);
 
 <style>
   .sidebar-nav {
-    font-size: 0.87rem;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 400;
   }
 
   .sidebar-progress {
@@ -166,7 +168,7 @@ const baseLearn = withBase(`/learn/${bookSlug}/`);
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
     text-decoration: none;
-    font-weight: 500;
+    font-weight: 400;
     transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
   }
 
@@ -179,13 +181,13 @@ const baseLearn = withBase(`/learn/${bookSlug}/`);
 
   .sidebar-links-top a:hover,
   .sidebar-links-top a.is-active {
-    background-color: var(--bg-subtle);
+    background-color: var(--bg-surface);
     color: var(--text-primary);
   }
 
   .sidebar-links-top a.is-active {
     color: var(--accent-primary);
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .sidebar-links-top a.sidebar-mobile-only {
@@ -233,14 +235,14 @@ const baseLearn = withBase(`/learn/${bookSlug}/`);
   }
 
   .sidebar-chapter-link:hover {
-    background-color: var(--bg-subtle);
+    background-color: var(--bg-surface);
     color: var(--text-primary);
   }
 
   .sidebar-chapter-link.is-active {
     background-color: var(--accent-primary-soft);
     color: var(--accent-primary);
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .sidebar-ch-num {
