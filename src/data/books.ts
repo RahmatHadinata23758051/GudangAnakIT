@@ -20,6 +20,8 @@ export interface BookCoverSpec {
   eyebrow: string;
   accentHexLight: string;
   accentHexDark: string;
+  image?: string;
+  webp?: string;
 }
 
 export interface BookSourceInfo {
@@ -93,8 +95,10 @@ export const BOOKS: Record<string, BookMetadata> = {
     cover: {
       codeTag: "0x43",
       eyebrow: "SERI SISTEM · EDISI C17/C23",
-      accentHexLight: "#1d4ed8",
-      accentHexDark: "#60a5fa",
+      accentHexLight: "#116B36",
+      accentHexDark: "#34D399",
+      image: "/covers/c.png",
+      webp: "/covers/c.webp",
     },
     category: "Pemrograman Sistem & Arsitektur Komputer",
     difficulty: "Pemula – Menengah",

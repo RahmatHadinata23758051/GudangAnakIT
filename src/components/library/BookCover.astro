@@ -1,5 +1,6 @@
 ---
 import type { BookMetadata } from "@/data/books";
+import { withBase } from "@/lib/urls";
 
 export interface Props {
   book: BookMetadata;
@@ -7,60 +8,79 @@ export interface Props {
 }
 
 const { book, size = "md" } = Astro.props;
+const hasImage = Boolean(book.cover.image);
 ---
 
-<div class={`book-cover book-cover--${size}`} aria-hidden="true">
-  <div class="book-cover-spine"></div>
-  <div class="book-cover-face">
-    <div class="book-cover-top">
-      <span class="book-cover-imprint">GudangAnakIT</span>
-      <span class="book-cover-edition">{book.cover.codeTag}</span>
-    </div>
+<div class={`book-cover book-cover--${size} ${hasImage ? "book-cover--image" : ""}`}>
+  {hasImage ? (
+    <picture class="book-cover-picture">
+      {book.cover.webp && (
+        <source srcset={withBase(book.cover.webp)} type="image/webp" />
+      )}
+      <img
+        src={withBase(book.cover.image!)}
+        alt={`Sampul buku ${book.title}`}
+        width="1024"
+        height="1535"
+        class="book-cover-img"
+        decoding="async"
+        fetchpriority={size === "md" ? "high" : "auto"}
+      />
+    </picture>
+  ) : (
+    <>
+      <div class="book-cover-spine" aria-hidden="true"></div>
+      <div class="book-cover-face" aria-hidden="true">
+        <div class="book-cover-top">
+          <span class="book-cover-imprint">GudangAnakIT</span>
+          <span class="book-cover-edition">{book.cover.codeTag}</span>
+        </div>
 
-    <div class="book-cover-motif">
-      <svg viewBox="0 0 140 52" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="4" y="10" width="26" height="22" rx="2" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" />
-        <rect x="34" y="10" width="26" height="22" rx="2" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" />
-        <rect x="92" y="10" width="44" height="22" rx="2" stroke="#22c55e" stroke-opacity="0.85" stroke-width="1.4" />
-        <circle cx="47" cy="21" r="2.5" fill="#60a5fa" />
-        <path d="M50 21H87" stroke="#60a5fa" stroke-width="1.4" stroke-linecap="round" />
-        <path d="M83 17.5L88 21L83 24.5" stroke="#60a5fa" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-        <line x1="12" y1="21" x2="22" y2="21" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.4" stroke-linecap="round" />
-        <line x1="100" y1="18" x2="128" y2="18" stroke="#22c55e" stroke-opacity="0.7" stroke-width="1.4" stroke-linecap="round" />
-        <line x1="100" y1="24" x2="119" y2="24" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" stroke-linecap="round" />
-        <line x1="4" y1="42" x2="136" y2="42" stroke="currentColor" stroke-opacity="0.16" stroke-width="1" />
-      </svg>
-    </div>
-
-    <div class="book-cover-titles">
-      <div class="book-cover-title">{book.title}</div>
-      <div class="book-cover-sub">Sistem, Memori &amp; Arsitektur</div>
-    </div>
-  </div>
+        <div class="book-cover-titles">
+          <div class="book-cover-title">{book.title}</div>
+          <div class="book-cover-sub">Sistem, Memori &amp; Arsitektur</div>
+        </div>
+      </div>
+    </>
+  )}
 </div>
 
 <style>
   .book-cover {
     position: relative;
     display: flex;
-    width: 196px;
-    aspect-ratio: 3 / 4;
-    background-color: #131822;
-    color: #f1f5f9;
-    border-radius: 3px 8px 8px 3px;
-    border: 1px solid #242c3b;
+    width: 212px;
+    aspect-ratio: 2 / 3;
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
     overflow: hidden;
     flex-shrink: 0;
   }
 
   .book-cover--sm {
-    width: 176px;
+    width: 184px;
+  }
+
+  .book-cover-picture {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .book-cover-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .book-cover-spine {
     width: 10px;
     flex-shrink: 0;
-    background-color: #0c1017;
+    background-color: #141414;
     border-right: 1px solid rgba(255, 255, 255, 0.08);
   }
 
@@ -70,6 +90,8 @@ const { book, size = "md" } = Astro.props;
     flex-direction: column;
     justify-content: space-between;
     padding: 1.15rem 1.1rem 1.15rem 1rem;
+    background-color: #1c1c1c;
+    color: #edebe4;
   }
 
   .book-cover-top {
@@ -77,32 +99,19 @@ const { book, size = "md" } = Astro.props;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    font-size: 0.7rem;
-    color: #94a3b8;
+    font-size: 0.72rem;
+    color: #a3a19a;
   }
 
   .book-cover-imprint {
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: #cbd5e1;
+    font-weight: 500;
+    color: #edebe4;
   }
 
   .book-cover-edition {
     font-family: var(--font-mono);
-    font-size: 0.68rem;
-    color: #60a5fa;
-  }
-
-  .book-cover-motif {
-    margin: auto 0;
-    padding: 0.5rem 0;
-    color: #cbd5e1;
-  }
-
-  .book-cover-motif svg {
-    width: 100%;
-    height: auto;
-    display: block;
+    font-size: 0.7rem;
+    color: #34d399;
   }
 
   .book-cover-titles {
@@ -111,30 +120,25 @@ const { book, size = "md" } = Astro.props;
   }
 
   .book-cover-title {
-    font-size: 1.24rem;
-    font-weight: 700;
-    line-height: 1.18;
-    letter-spacing: -0.02em;
+    font-family: var(--font-display);
+    font-size: 1.45rem;
+    font-weight: 400;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
     color: #ffffff;
   }
 
   .book-cover-sub {
     margin-top: 0.32rem;
-    font-size: 0.76rem;
-    color: #94a3b8;
+    font-size: 0.78rem;
+    color: #a3a19a;
     line-height: 1.35;
   }
 
   @media (max-width: 640px) {
     .book-cover,
     .book-cover--sm {
-      width: 152px;
-    }
-    .book-cover-face {
-      padding: 0.9rem;
-    }
-    .book-cover-title {
-      font-size: 1.06rem;
+      width: 172px;
     }
   }
 </style>
