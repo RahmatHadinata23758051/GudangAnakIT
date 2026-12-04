@@ -1,32 +1,35 @@
 ---
 import { getCurriculumForBook } from "@/data/curriculum";
+import { getSiteOrigin, toAbsoluteUrl } from "@/lib/seo";
 import { withBase } from "@/lib/urls";
 
 export function getStaticPaths() {
   return getCurriculumForBook("c").map((meta) => ({
     params: { slug: meta.slug },
-    props: { targetUrl: withBase(`/learn/c/${meta.slug}/`) },
+    props: { targetPath: withBase(`/learn/c/${meta.slug}/`) },
   }));
 }
 
-const { targetUrl } = Astro.props;
+const { targetPath } = Astro.props;
+const origin = getSiteOrigin(Astro.site);
+const canonicalUrl = toAbsoluteUrl(origin, targetPath);
 ---
 
 <!doctype html>
 <html lang="id">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="refresh" content={`0;url=${targetUrl}`} />
-    <link rel="canonical" href={targetUrl} />
-    <meta name="robots" content="noindex" />
+    <meta http-equiv="refresh" content={`0;url=${targetPath}`} />
+    <link rel="canonical" href={canonicalUrl} />
+    <meta name="robots" content="noindex, follow" />
     <title>Mengalihkan ke Ruang Belajar C...</title>
   </head>
   <body>
     <p>
-      Halaman telah dipindahkan ke <a href={targetUrl}>{targetUrl}</a>.
+      Halaman telah dipindahkan secara permanen ke <a href={targetPath}>{canonicalUrl}</a>.
     </p>
-    <script is:inline define:vars={{ targetUrl }}>
-      window.location.replace(targetUrl);
+    <script is:inline define:vars={{ targetPath }}>
+      window.location.replace(targetPath);
     </script>
   </body>
 </html>

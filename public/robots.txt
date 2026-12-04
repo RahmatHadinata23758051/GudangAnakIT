@@ -1,4 +1,10 @@
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
 User-agent: *
 Allow: /
 
-Sitemap: https://gudanganakit.pages.dev/sitemap.xml
+Sitemap: https://gudanganakit.web.id/sitemap.xml

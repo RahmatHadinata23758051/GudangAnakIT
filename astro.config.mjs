@@ -3,7 +3,7 @@ import mdx from "@astrojs/mdx";
 import react from "@astrojs/react";
 
 export default defineConfig({
-  site: process.env.SITE_URL || "https://gudanganakit.pages.dev",
+  site: process.env.SITE_URL || "https://gudanganakit.web.id",
   base: process.env.BASE_PATH || "/",
   integrations: [mdx(), react()],
   markdown: {
@@ -16,5 +16,6 @@ export default defineConfig({
   },
   build: {
     format: "directory",
+    inlineStylesheets: "always",
   },
 });

@@ -1,0 +1,61 @@
+---
+import LibraryLayout from "@/layouts/LibraryLayout.astro";
+import { withBase } from "@/lib/urls";
+---
+
+<LibraryLayout
+  title="Halaman Tidak Ditemukan (404)"
+  description="Halaman yang Anda cari tidak tersedia atau telah dipindahkan di GudangAnakIT."
+  noindex={true}
+  canonicalPath="/404.html"
+>
+  <section class="not-found-wrap" aria-labelledby="not-found-title">
+    <p class="mono not-found-code">HTTP 404 · Not Found</p>
+    <h1 id="not-found-title" class="not-found-title">Halaman tidak ditemukan</h1>
+    <p class="not-found-copy">
+      URL yang kamu buka tidak tersedia atau mungkin sudah dipindahkan ke struktur ruang belajar yang baru.
+      Gunakan tautan di bawah untuk kembali menjelajahi materi.
+    </p>
+
+    <div class="not-found-actions">
+      <a href={withBase("/")} class="btn btn--primary">Kembali ke Beranda</a>
+      <a href={withBase("/library/")} class="btn">Buka Perpustakaan</a>
+      <a href={withBase("/learn/c/")} class="btn">Memahami Bahasa C</a>
+    </div>
+  </section>
+</LibraryLayout>
+
+<style>
+  .not-found-wrap {
+    padding: 3rem 0 2rem;
+    max-width: 58ch;
+  }
+
+  .not-found-code {
+    margin: 0 0 0.75rem;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+  }
+
+  .not-found-title {
+    margin: 0 0 0.85rem;
+    font-family: var(--font-display);
+    font-size: clamp(2.1rem, 1.7rem + 1.4vw, 2.9rem);
+    font-weight: 400;
+    line-height: 1.08;
+    color: var(--text-primary);
+  }
+
+  .not-found-copy {
+    margin: 0 0 1.75rem;
+    color: var(--text-secondary);
+    line-height: 1.75;
+    font-size: 1.05rem;
+  }
+
+  .not-found-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+</style>
