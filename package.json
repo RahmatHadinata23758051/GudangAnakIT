@@ -14,18 +14,15 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "audit:upstream": "python scripts/audit_upstream.py",
-    "audit:coverage": "python scripts/audit_coverage.py"
+    "audit:coverage": "python scripts/audit_coverage.py",
+    "audit:seo": "node scripts/audit_seo.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.14",
     "@astrojs/react": "^4.4.0",
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@fontsource-variable/newsreader": "^5.3.0",
-    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@fontsource/anton": "^5.3.0",
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@fontsource/ibm-plex-sans": "^5.3.0",
     "astro": "^5.18.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

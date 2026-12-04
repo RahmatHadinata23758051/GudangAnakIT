@@ -12,7 +12,6 @@ import SiteHeader from "@/components/layout/SiteHeader.astro";
 import SidebarNav from "@/components/layout/SidebarNav.astro";
 import RightToc, { type HeadingItem } from "@/components/layout/RightToc.astro";
 import { AsciiFooter } from "@/components/layout/AsciiFooter";
-import { WakeGlyph } from "@/components/visualizers/WakeGlyph";
 import { ACTIVE_BOOK_ID, BOOKS } from "@/data/books";
 
 export interface Props {
@@ -22,6 +21,15 @@ export interface Props {
   activeSlug?: string;
   headings?: HeadingItem[];
   showReadingModeToggle?: boolean;
+  ogType?: "website" | "article" | "book";
+  canonicalPath?: string;
+  ogImage?: string;
+  ogImageAlt?: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  noindex?: boolean;
+  structuredData?: Record<string, unknown> | Record<string, unknown>[];
+  fullTitleOverride?: string;
 }
 
 const {
@@ -31,6 +39,15 @@ const {
   activeSlug,
   headings = [],
   showReadingModeToggle = true,
+  ogType = "article",
+  canonicalPath,
+  ogImage,
+  ogImageAlt,
+  ogImageWidth,
+  ogImageHeight,
+  noindex = false,
+  structuredData,
+  fullTitleOverride,
 } = Astro.props;
 
 const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
@@ -39,13 +56,21 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
 <!doctype html>
 <html lang="id" data-theme="light" data-reading-mode="complete">
   <head>
-    <BaseHead title={title} description={description} ogType="article" />
+    <BaseHead
+      title={title}
+      description={description}
+      ogType={ogType}
+      canonicalPath={canonicalPath}
+      ogImage={ogImage}
+      ogImageAlt={ogImageAlt}
+      ogImageWidth={ogImageWidth}
+      ogImageHeight={ogImageHeight}
+      noindex={noindex}
+      structuredData={structuredData}
+      fullTitleOverride={fullTitleOverride}
+    />
   </head>
   <body>
-    <div class="wake-bg" aria-hidden="true">
-      <WakeGlyph client:load cellSize={12} />
-    </div>
-
     <div class="reading-progress-track" aria-hidden="true">
       <div class="reading-progress-bar" id="reading-progress-bar"></div>
     </div>
@@ -75,7 +100,7 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
 
     <div class="ascii-footer-shell--wide">
       <AsciiFooter
-        client:load
+        client:visible
         bookTitle={book.title}
         bookSlug={book.slug}
         attribution={book.license.attribution}
@@ -265,15 +290,6 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
 </html>
 
 <style>
-  .wake-bg {
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    overflow: hidden;
-    opacity: 0.45;
-  }
-
   .reading-progress-track {
     position: fixed;
     top: 0;

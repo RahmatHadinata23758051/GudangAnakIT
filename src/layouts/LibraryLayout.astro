@@ -10,32 +10,54 @@ import "@/styles/textbook.css";
 import BaseHead from "@/components/layout/BaseHead.astro";
 import SiteHeader from "@/components/layout/SiteHeader.astro";
 import { AsciiFooter } from "@/components/layout/AsciiFooter";
-import { WakeGlyph } from "@/components/visualizers/WakeGlyph";
 import { PLATFORM_IDENTITY } from "@/data/books";
 
 export interface Props {
   title: string;
   description?: string;
   activeNav?: "home" | "library";
+  canonicalPath?: string;
+  ogImage?: string;
+  ogImageAlt?: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  noindex?: boolean;
+  structuredData?: Record<string, unknown> | Record<string, unknown>[];
+  fullTitleOverride?: string;
 }
 
 const {
   title,
   description = PLATFORM_IDENTITY.description,
   activeNav = "home",
+  canonicalPath,
+  ogImage,
+  ogImageAlt,
+  ogImageWidth,
+  ogImageHeight,
+  noindex = false,
+  structuredData,
+  fullTitleOverride,
 } = Astro.props;
 ---
 
 <!doctype html>
 <html lang="id" data-theme="light">
   <head>
-    <BaseHead title={title} description={description} />
+    <BaseHead
+      title={title}
+      description={description}
+      canonicalPath={canonicalPath}
+      ogImage={ogImage}
+      ogImageAlt={ogImageAlt}
+      ogImageWidth={ogImageWidth}
+      ogImageHeight={ogImageHeight}
+      noindex={noindex}
+      structuredData={structuredData}
+      fullTitleOverride={fullTitleOverride}
+    />
   </head>
   <body class="editorial-body">
-    <div class="wake-bg" aria-hidden="true">
-      <WakeGlyph client:load cellSize={12} />
-    </div>
-
     <SiteHeader activeNav={activeNav} />
 
     <main class="library-main" data-pagefind-body>
@@ -44,7 +66,7 @@ const {
       </div>
     </main>
 
-    <AsciiFooter client:load />
+    <AsciiFooter client:visible />
 
     <script is:inline>
       (function () {
@@ -67,15 +89,6 @@ const {
 </html>
 
 <style>
-  .wake-bg {
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    overflow: hidden;
-    opacity: 0.55;
-  }
-
   .editorial-body {
     display: flex;
     flex-direction: column;
