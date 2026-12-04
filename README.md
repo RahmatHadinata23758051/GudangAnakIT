@@ -17,10 +17,9 @@ Buku perdana yang tersedia saat ini adalah **Memahami Bahasa C**: buku teks tekn
 - **Simulator & Visualisasi Interaktif**:
   - Representasi data & arsitektur CPU: `BitByteExplorer`, `TwosComplementVisualizer`, `EndiannessVisualizer`, `FetchDecodeExecuteSim`, `CompilationPipelineDiagram`, `MemoryHierarchySVG`, `ProcessMemoryMapSVG`.
   - Memori, pointer, dan alokasi: `CodeMemoryStepper` (pointer dasar, aritmetika pointer, `NULL`/dangling), `StackFrameSim`, `HeapAllocatorSim`, `StructLayoutVisualizer`, `VirtualMemoryMMUSim`.
-  - Latar kanvas ASCII interaktif `WakeGlyph` yang mengikuti pergerakan kursor dan tema terang/gelap.
 - **Pencarian Statis Offline-Ready**: Indeks pencarian penuh di browser menggunakan Pagefind (`Ctrl+K`).
 - **Progres & Bookmark Lokal Tanpa Akun**: Progres bab selesai, praktikum, jawaban kuis, mode baca, serta bookmark tersimpan per buku di `localStorage` (`gudanganakit:progress:v2:<bookId>`).
-- **Tema Terang & Gelap**: Dukungan penuh Light Mode dan Dark Mode dengan font lokal `@fontsource/ibm-plex-sans` dan `@fontsource-variable/jetbrains-mono`.
+- **Tema Terang & Gelap**: Dukungan penuh Light Mode dan Dark Mode dengan font WOFF2 lokal (`@fontsource/anton`, `@fontsource/dm-sans`, `@fontsource/ibm-plex-mono`).
 
 ---
 
@@ -30,6 +29,7 @@ Buku perdana yang tersedia saat ini adalah **Memahami Bahasa C**: buku teks tekn
 
 - `/` — Beranda GudangAnakIT, pencarian materi (`Ctrl+K`), strip *Lanjutkan membaca*, dan koleksi buku aktif.
 - `/library/` — Katalog seluruh buku dengan filter dinamis kategori, tingkat kesulitan, dan status publikasi.
+- `/about/` — Halaman informasi misi platform, tim editorial, sumber kurikulum, lisensi, dan pelaporan kesalahan materi.
 - `/learn/c/` — Halaman ikhtisar buku *Memahami Bahasa C*, peta kurikulum 42 bab, detail publikasi & lisensi.
 - `/learn/c/<slug>/` — Ruang baca tiap bab (`00-dasar-komputer` hingga `41-specifiers-dan-alignment`).
 - `/learn/c/glossary/` & `/learn/c/coverage/` — Glosarium istilah teknis dan tabel audit cakupan materi.
@@ -50,7 +50,8 @@ Buku perdana yang tersedia saat ini adalah **Memahami Bahasa C**: buku teks tekn
 │   │   ├── learning/      # TextbookLayer, CompanionLayer, HandsOnLab, OpeningQuestion, dll.
 │   │   ├── library/       # BookCover
 │   │   ├── quizzes/       # KnowledgeCheck, CodingExercise
-│   │   └── visualizers/   # Simulator memori/CPU berbasis React + WakeGlyph
+│   │   ├── seo/           # SeoHead (canonical, Open Graph, Twitter Card, JSON-LD)
+│   │   └── visualizers/   # Simulator memori/CPU berbasis React
 │   ├── content/
 │   │   ├── fundamentals/  # Bab 0 orisinal (Dasar-Dasar Komputer & Memori)
 │   │   └── chapters/      # Bab 01–41 materi bahasa C berbahasa Indonesia
@@ -97,19 +98,22 @@ npm run audit:coverage
 
 # 6. Build produksi statis + bangun indeks pencarian Pagefind
 npm run build
+
+# 7. Audit regresi SEO pada hasil build dist/
+npm run audit:seo
 npm run preview
 
-# 7. Jalankan pengujian E2E Playwright terhadap hasil build
+# 8. Jalankan pengujian E2E Playwright terhadap hasil build
 npm run test:e2e
 ```
 
 ---
 
-## Deployment Statis (Cloudflare Pages & GitHub Pages)
+## Deployment Statis (Cloudflare Workers Static Assets & GitHub Pages)
 
-Hasil build statis disimpan di direktori `dist/` dan tidak membutuhkan server backend maupun basis data.
+Hasil build statis disimpan di direktori `dist/` dan tidak membutuhkan server backend maupun basis data. Domain produksi default dikonfigurasi ke `https://gudanganakit.web.id`.
 
-Untuk deployment di root domain (seperti Cloudflare Pages):
+Untuk deployment di root domain (seperti Cloudflare Workers Static Assets / Cloudflare Pages):
 
 ```bash
 npm run build

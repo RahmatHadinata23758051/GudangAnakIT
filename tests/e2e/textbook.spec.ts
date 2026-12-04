@@ -207,6 +207,26 @@ test.describe("GudangAnakIT Platform & Understanding C Interactive Textbook", ()
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     }
 
+    // About page & SEO endpoints are served cleanly
+    await page.goto("/about/");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("GudangAnakIT");
+    const canonicalHome = await page.locator('link[rel="canonical"]').getAttribute("href");
+    expect(canonicalHome).toBe("https://gudanganakit.web.id/about/");
+    const ldCount = await page.locator('script[type="application/ld+json"]').count();
+    expect(ldCount).toBeGreaterThan(0);
+
+    // Chapter page has contextual related links, canonical, and JSON-LD
+    await page.goto("/learn/c/05-pointer/");
+    const ptrCanonical = await page.locator('link[rel="canonical"]').getAttribute("href");
+    expect(ptrCanonical).toBe("https://gudanganakit.web.id/learn/c/05-pointer/");
+    await expect(page.locator(".chapter-related")).toContainText("Aritmetika pointer");
+
+    // 404 endpoint returns HTTP 404 with noindex
+    const notFoundRes = await request.get("/halaman-tidak-ditemukan-uji-404/");
+    expect(notFoundRes.status()).toBe(404);
+    const notFoundBody = await notFoundRes.text();
+    expect(notFoundBody).toContain("noindex");
+
     // Favicon & SEO endpoints are served cleanly
     const favRes = await request.get("/branding/favicon.ico");
     expect(favRes.ok()).toBe(true);
@@ -214,12 +234,19 @@ test.describe("GudangAnakIT Platform & Understanding C Interactive Textbook", ()
     expect(rootFavRes.ok()).toBe(true);
     const appleFavRes = await request.get("/branding/apple-touch-icon.png");
     expect(appleFavRes.ok()).toBe(true);
+    const ogRes = await request.get("/branding/og-image.png");
+    expect(ogRes.ok()).toBe(true);
     const robotsRes = await request.get("/robots.txt");
     expect(robotsRes.ok()).toBe(true);
+    const robotsBody = await robotsRes.text();
+    expect(robotsBody).toContain("https://gudanganakit.web.id/sitemap.xml");
     const sitemapRes = await request.get("/sitemap.xml");
     expect(sitemapRes.ok()).toBe(true);
     const sitemapBody = await sitemapRes.text();
-    expect(sitemapBody).toContain("/learn/c/05-pointer/");
+    expect(sitemapBody).toContain("https://gudanganakit.web.id/learn/c/05-pointer/");
+    expect(sitemapBody).toContain("<lastmod>");
+    expect(sitemapBody).not.toContain("pages.dev");
+    expect(sitemapBody).not.toContain("/bab/");
 
     // Pagefind search indexes late-book concepts too
     await page.getByRole("button", { name: /Cari materi di buku/i }).click();
