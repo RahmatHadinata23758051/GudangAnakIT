@@ -7,12 +7,16 @@ test.describe("GudangAnakIT Platform & Understanding C Interactive Textbook", ()
     await expect(page.locator("body")).toContainText("Ilmu IT, gratis untuk semua.");
     await expect(page.locator("body")).toContainText("Memahami Bahasa C");
 
-    // Brand Logo & Favicon load cleanly
-    const logoLoaded = await page.evaluate(() => {
-      const img = document.querySelector(".brand-logo--light") as HTMLImageElement | null;
-      return Boolean(img && img.complete && img.naturalWidth > 0);
+    // Brand Logo & Book Cover load cleanly
+    const mediaLoaded = await page.evaluate(() => {
+      const logo = document.querySelector(".brand-logo--light") as HTMLImageElement | null;
+      const cover = document.querySelector(".book-cover-img") as HTMLImageElement | null;
+      return Boolean(
+        logo && logo.complete && logo.naturalWidth > 0 &&
+        cover && cover.complete && cover.naturalWidth > 0
+      );
     });
-    expect(logoLoaded).toBe(true);
+    expect(mediaLoaded).toBe(true);
 
     // Theme toggle switches light -> dark -> light and swaps dark logo cleanly
     const html = page.locator("html");
@@ -37,7 +41,7 @@ test.describe("GudangAnakIT Platform & Understanding C Interactive Textbook", ()
     // Learning workspace /learn/c/ renders curriculum map
     await page.goto("/learn/c/");
     await expect(page.getByRole("heading", { level: 1, name: "Memahami Bahasa C" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Bab 0: Dasar Komputer/i })).toBeVisible();
+    await expect(page.locator("main").getByRole("link", { name: /Bab 0: Dasar Komputer/i })).toBeVisible();
 
     // Pagefind search works against built dist/pagefind
     await page.getByRole("button", { name: /Cari materi di buku/i }).click();
