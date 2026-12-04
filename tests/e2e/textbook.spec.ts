@@ -208,8 +208,12 @@ test.describe("GudangAnakIT Platform & Understanding C Interactive Textbook", ()
     }
 
     // Favicon & SEO endpoints are served cleanly
-    const favRes = await request.get("/branding/favicon.webp");
+    const favRes = await request.get("/branding/favicon.ico");
     expect(favRes.ok()).toBe(true);
+    const rootFavRes = await request.get("/favicon.ico");
+    expect(rootFavRes.ok()).toBe(true);
+    const appleFavRes = await request.get("/branding/apple-touch-icon.png");
+    expect(appleFavRes.ok()).toBe(true);
     const robotsRes = await request.get("/robots.txt");
     expect(robotsRes.ok()).toBe(true);
     const sitemapRes = await request.get("/sitemap.xml");
