@@ -22,6 +22,7 @@ export interface BookCoverSpec {
   accentHexDark: string;
   image?: string;
   webp?: string;
+  webpSmall?: string;
 }
 
 export interface BookSourceInfo {
@@ -49,6 +50,8 @@ export interface BookMetadata {
   title: string;
   subtitle: string;
   description: string;
+  seoTitle?: string;
+  seoDescription?: string;
   cover: BookCoverSpec;
   category: string;
   difficulty: DifficultyLevel;
@@ -92,6 +95,9 @@ export const BOOKS: Record<string, BookMetadata> = {
     subtitle: "Buku Teks Interaktif Pemrograman C, Memori, dan Arsitektur Komputer",
     description:
       "Panduan pemrograman C berbahasa Indonesia untuk pemula mutlak hingga konsep konkurensi C17/C23—membongkar hubungan langsung antara kode C, alamat memori, stack, heap, dan CPU.",
+    seoTitle: "Belajar Bahasa C dari Nol — Memahami Bahasa C | GudangAnakIT",
+    seoDescription:
+      "Belajar bahasa C dari nol dalam bahasa Indonesia: dari biner, memori, pointer, stack, heap, hingga multithreading disertai simulator interaktif.",
     cover: {
       codeTag: "0x43",
       eyebrow: "SERI SISTEM · EDISI C17/C23",
@@ -99,6 +105,7 @@ export const BOOKS: Record<string, BookMetadata> = {
       accentHexDark: "#34D399",
       image: "/covers/c.png",
       webp: "/covers/c.webp",
+      webpSmall: "/covers/c-sm.webp",
     },
     category: "Pemrograman Sistem & Arsitektur Komputer",
     difficulty: "Pemula – Menengah",

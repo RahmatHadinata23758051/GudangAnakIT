@@ -3,7 +3,10 @@ import TextbookLayout from "@/layouts/TextbookLayout.astro";
 import ChapterPager from "@/components/layout/ChapterPager.astro";
 import LearningObjectives from "@/components/learning/LearningObjectives.astro";
 import { getAllPublishedBooks } from "@/data/books";
+import { CHAPTER_SEO } from "@/data/chapterSeo";
 import { getAdjacentChapters, getCurriculumForBook } from "@/data/curriculum";
+import { buildChapterSchemas, getSiteOrigin, ISSUES_URL, toAbsoluteUrl } from "@/lib/seo";
+import { getChapterContentRelPath, getContentLastMod } from "@/lib/seoLastmod";
 import { withBase } from "@/lib/urls";
 import { getCollection, render } from "astro:content";
 
@@ -43,14 +46,60 @@ const prerequisites = (entry?.data.prerequisites ?? meta.prerequisites)
   .map((cid) => bookChapters.find((c) => c.chapterId === cid))
   .filter((c): c is NonNullable<typeof c> => Boolean(c))
   .map((c) => ({ slug: c.slug, title: c.title }));
+
+const seoOverride = CHAPTER_SEO[meta.chapterId];
+const cleanTitle = meta.title.replace(/^Bab 0:\s*/, "");
+const pageTitle = seoOverride?.seoTitle ?? `Bab ${meta.chapterNumber}: ${cleanTitle} — ${book.title}`;
+const pageDescription =
+  seoOverride?.seoDescription ??
+  `Pelajari ${cleanTitle} (${meta.originalTitle}) dalam bahasa Indonesia pada buku interaktif ${book.title} di GudangAnakIT.`;
+
+const relatedLinks = (seoOverride?.related ?? [])
+  .map((item) => {
+    const target = bookChapters.find((c) => c.slug === item.slug);
+    if (!target) return null;
+    return {
+      slug: target.slug,
+      anchorText: item.anchorText,
+      chapterLabel: `Bab ${String(target.chapterNumber).padStart(2, "0")}`,
+    };
+  })
+  .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+const origin = getSiteOrigin(Astro.site);
+const canonicalPath = `/learn/${book.slug}/${meta.slug}/`;
+const canonicalUrl = toAbsoluteUrl(origin, canonicalPath);
+const lastModifiedIso = getContentLastMod(
+  getChapterContentRelPath(meta.chapterNumber, meta.slug),
+  book.updatedAt
+);
+const lastModifiedDisplay = lastModifiedIso.slice(0, 10);
+const structuredData = buildChapterSchemas(
+  origin,
+  book,
+  {
+    ...meta,
+    seoTitle: pageTitle,
+    seoDescription: pageDescription,
+  },
+  canonicalUrl,
+  lastModifiedIso
+);
 ---
 
 <TextbookLayout
-  title={`Bab ${meta.chapterNumber}: ${meta.title.replace(/^Bab 0:\s*/, "")} · ${book.title}`}
-  description={`${meta.title} (${meta.originalTitle})`}
+  title={pageTitle}
+  description={pageDescription}
   bookId={book.id}
   activeSlug={meta.slug}
   headings={headings}
+  ogType="article"
+  canonicalPath={canonicalPath}
+  ogImage={book.cover.image ? withBase(book.cover.image) : undefined}
+  ogImageAlt={`${pageTitle} — ${book.title}`}
+  ogImageWidth={book.cover.image ? 1024 : 1200}
+  ogImageHeight={book.cover.image ? 1535 : 630}
+  structuredData={structuredData}
 >
   <article class="prose-editorial" data-chapter-id={meta.chapterId}>
     <header class="chapter-header">
@@ -117,6 +166,28 @@ const prerequisites = (entry?.data.prerequisites ?? meta.prerequisites)
         </p>
       </section>
     )}
+
+    {relatedLinks.length > 0 && (
+      <section class="chapter-related" aria-labelledby="related-heading">
+        <h2 id="related-heading" class="chapter-related-heading">Materi Terkait</h2>
+        <ul class="chapter-related-list">
+          {relatedLinks.map((rel) => (
+            <li>
+              <span class="mono chapter-related-num">{rel.chapterLabel}</span>
+              <a href={withBase(`/learn/${book.slug}/${rel.slug}/`)}>{rel.anchorText}</a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+
+    <aside class="chapter-trust-bar" aria-label="Informasi Publikasi Bab">
+      <span>
+        Disusun oleh <a href={withBase("/about/")}>{book.author}</a> · Versi <code class="mono">v{book.version}</code> ·
+        Diperbarui <time datetime={lastModifiedDisplay}>{lastModifiedDisplay}</time>
+      </span>
+      <a href={ISSUES_URL} target="_blank" rel="noreferrer">Laporkan kesalahan materi</a>
+    </aside>
 
     <ChapterPager bookSlug={book.slug} prev={prev} next={next} />
   </article>
@@ -326,5 +397,56 @@ const prerequisites = (entry?.data.prerequisites ?? meta.prerequisites)
     background-color: var(--accent-primary-soft);
     border-color: color-mix(in srgb, var(--accent-primary) 30%, transparent);
     color: var(--accent-primary);
+  }
+
+  .chapter-related {
+    margin-top: 2.5rem;
+    padding: 1.15rem 1.25rem;
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+  }
+
+  .chapter-related-heading {
+    margin: 0 0 0.65rem;
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .chapter-related-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .chapter-related-list li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    font-size: 0.94rem;
+  }
+
+  .chapter-related-num {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .chapter-trust-bar {
+    margin-top: 1.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
   }
 </style>

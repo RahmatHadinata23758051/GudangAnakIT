@@ -3,6 +3,7 @@ import TextbookLayout from "@/layouts/TextbookLayout.astro";
 import { getAllPublishedBooks } from "@/data/books";
 import { GLOSSARY_TERMS } from "@/data/glossary";
 import { getCurriculumForBook } from "@/data/curriculum";
+import { buildBreadcrumbSchema, getSiteOrigin, toAbsoluteUrl } from "@/lib/seo";
 import { withBase } from "@/lib/urls";
 
 export function getStaticPaths() {
@@ -16,13 +17,38 @@ const { book } = Astro.props;
 const chapters = getCurriculumForBook(book.id);
 const chapterBySlug = new Map(chapters.map((c) => [c.slug, c]));
 const categories = Array.from(new Set(GLOSSARY_TERMS.map((t) => t.category)));
+const origin = getSiteOrigin(Astro.site);
+const canonicalPath = `/learn/${book.slug}/glossary/`;
+const canonicalUrl = toAbsoluteUrl(origin, canonicalPath);
+const structuredData = [
+  {
+    "@context": "https://schema.org",
+    "@type": "DefinedTermSet",
+    "@id": `${canonicalUrl}#glossary`,
+    name: `Glosarium Istilah Pemrograman C — ${book.title}`,
+    description: `Kumpulan ${GLOSSARY_TERMS.length} istilah teknis bahasa C, memori, dan arsitektur komputer berbahasa Indonesia.`,
+    url: canonicalUrl,
+    inLanguage: "id",
+    isPartOf: {
+      "@id": `${toAbsoluteUrl(origin, `/learn/${book.slug}/`)}#book`,
+    },
+  },
+  buildBreadcrumbSchema(origin, [
+    { name: "Beranda", path: "/" },
+    { name: "Perpustakaan", path: "/library/" },
+    { name: book.title, path: `/learn/${book.slug}/` },
+    { name: "Glosarium", path: canonicalPath },
+  ]),
+];
 ---
 
 <TextbookLayout
-  title={`Glosarium · ${book.title}`}
-  description={`Daftar istilah kunci untuk buku ${book.title} beserta definisi bahasa Indonesia.`}
+  title={`Glosarium Istilah Bahasa C & Memori — ${book.title}`}
+  description={`Daftar ${GLOSSARY_TERMS.length} istilah penting pemrograman C, pointer, stack, heap, endianness, dan virtual memory dalam bahasa Indonesia.`}
   bookId={book.id}
+  canonicalPath={canonicalPath}
   showReadingModeToggle={false}
+  structuredData={structuredData}
 >
   <article class="prose-editorial">
     <header class="page-folio-head">

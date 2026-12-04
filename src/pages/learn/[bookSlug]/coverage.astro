@@ -3,6 +3,7 @@ import TextbookLayout from "@/layouts/TextbookLayout.astro";
 import { getCollection } from "astro:content";
 import { getAllPublishedBooks } from "@/data/books";
 import { getCurriculumForBook } from "@/data/curriculum";
+import { buildBreadcrumbSchema, getSiteOrigin, toAbsoluteUrl } from "@/lib/seo";
 import { withBase } from "@/lib/urls";
 import fs from "node:fs";
 import path from "node:path";
@@ -41,13 +42,37 @@ const totalSections = manifest?.chapters?.reduce(
   (sum: number, c: any) => sum + (c.counts?.sections ?? 0),
   0
 ) ?? 395;
+
+const origin = getSiteOrigin(Astro.site);
+const canonicalPath = `/learn/${book.slug}/coverage/`;
+const canonicalUrl = toAbsoluteUrl(origin, canonicalPath);
+const structuredData = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": `${canonicalUrl}#coverage`,
+    name: `Audit Cakupan Kurikulum — ${book.title}`,
+    description: `Verifikasi kelengkapan ${completeCount} dari ${chapters.length} bab dan ${totalSections} subbab silabus pada buku ${book.title}.`,
+    url: canonicalUrl,
+    inLanguage: "id",
+    dateModified: book.updatedAt,
+  },
+  buildBreadcrumbSchema(origin, [
+    { name: "Beranda", path: "/" },
+    { name: "Perpustakaan", path: "/library/" },
+    { name: book.title, path: `/learn/${book.slug}/` },
+    { name: "Audit Cakupan", path: canonicalPath },
+  ]),
+];
 ---
 
 <TextbookLayout
-  title={`Audit Cakupan · ${book.title}`}
-  description={`Status kelengkapan topik buku ${book.title} terhadap silabus referensi.`}
+  title={`Audit Cakupan Kurikulum — ${book.title}`}
+  description={`Status verifikasi ${completeCount} dari ${chapters.length} bab dan ${totalSections} subbab silabus pada buku ${book.title} di GudangAnakIT.`}
   bookId={book.id}
+  canonicalPath={canonicalPath}
   showReadingModeToggle={false}
+  structuredData={structuredData}
 >
   <article class="prose-editorial">
     <header class="page-folio-head">

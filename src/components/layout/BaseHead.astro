@@ -1,12 +1,20 @@
 ---
+import SeoHead from "@/components/seo/SeoHead.astro";
 import { PLATFORM_IDENTITY } from "@/data/books";
 import { withBase } from "@/lib/urls";
 
 export interface Props {
   title: string;
   description?: string;
-  ogType?: "website" | "article";
+  ogType?: "website" | "article" | "book";
   canonicalPath?: string;
+  ogImage?: string;
+  ogImageAlt?: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  noindex?: boolean;
+  structuredData?: Record<string, unknown> | Record<string, unknown>[];
+  fullTitleOverride?: string;
 }
 
 const {
@@ -14,40 +22,32 @@ const {
   description = PLATFORM_IDENTITY.description,
   ogType = "website",
   canonicalPath,
+  ogImage,
+  ogImageAlt,
+  ogImageWidth,
+  ogImageHeight,
+  noindex = false,
+  structuredData,
+  fullTitleOverride,
 } = Astro.props;
-
-const fullTitle =
-  title === PLATFORM_IDENTITY.brand
-    ? `${PLATFORM_IDENTITY.brand} — ${PLATFORM_IDENTITY.tagline}`
-    : `${title} — ${PLATFORM_IDENTITY.brand}`;
-
-const siteOrigin = (Astro.site?.toString() || "https://gudanganakit.pages.dev").replace(/\/$/, "");
-const pathname = canonicalPath ?? Astro.url.pathname;
-const canonicalUrl = `${siteOrigin}${pathname}`;
-const ogImageUrl = `${siteOrigin}${withBase("/branding/og-image.png")}`;
 ---
 
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>{fullTitle}</title>
-<meta name="description" content={description} />
-<link rel="canonical" href={canonicalUrl} />
+<SeoHead
+  title={title}
+  description={description}
+  ogType={ogType}
+  canonicalPath={canonicalPath}
+  ogImage={ogImage}
+  ogImageAlt={ogImageAlt}
+  ogImageWidth={ogImageWidth}
+  ogImageHeight={ogImageHeight}
+  noindex={noindex}
+  structuredData={structuredData}
+  fullTitleOverride={fullTitleOverride}
+/>
 
 <link rel="icon" href={withBase("/branding/favicon.ico")} sizes="any" />
 <link rel="apple-touch-icon" sizes="180x180" href={withBase("/branding/apple-touch-icon.png")} />
-
-<meta property="og:site_name" content={PLATFORM_IDENTITY.brand} />
-<meta property="og:title" content={fullTitle} />
-<meta property="og:description" content={description} />
-<meta property="og:type" content={ogType} />
-<meta property="og:locale" content="id_ID" />
-<meta property="og:url" content={canonicalUrl} />
-<meta property="og:image" content={ogImageUrl} />
-
-<meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content={fullTitle} />
-<meta name="twitter:description" content={description} />
-<meta name="twitter:image" content={ogImageUrl} />
 
 <script is:inline>
   (function () {

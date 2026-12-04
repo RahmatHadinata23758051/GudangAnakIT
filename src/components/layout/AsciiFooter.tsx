@@ -162,6 +162,7 @@ export const AsciiFooter: React.FC<AsciiFooterProps> = ({
               <li><a href={withBase("/")}>Beranda</a></li>
               <li><a href={withBase("/library/")}>Perpustakaan</a></li>
               <li><a href={withBase("/learn/c/")}>Memahami Bahasa C</a></li>
+              <li><a href={withBase("/about/")}>Tentang &amp; Lisensi</a></li>
             </ul>
           </div>
 

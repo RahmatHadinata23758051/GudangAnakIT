@@ -25,6 +25,8 @@ export interface ChapterMeta {
   prerequisites: string[];
   estimatedMinutes: number;
   isCompanionOnly?: boolean;
+  seoTitle?: string;
+  seoDescription?: string;
 }
 
 export const CURRICULUM: ChapterMeta[] = [

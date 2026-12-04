@@ -3,6 +3,7 @@ import LibraryLayout from "@/layouts/LibraryLayout.astro";
 import BookCover from "@/components/library/BookCover.astro";
 import { getAllPublishedBooks, PLATFORM_IDENTITY } from "@/data/books";
 import { getCurriculumForBook } from "@/data/curriculum";
+import { buildOrganizationSchema, buildWebsiteSchema, getSiteOrigin } from "@/lib/seo";
 import { withBase } from "@/lib/urls";
 
 const books = getAllPublishedBooks();
@@ -12,12 +13,20 @@ const cChapters = getCurriculumForBook("c").map((c) => ({
   num: c.chapterNumber,
   title: c.title,
 }));
+const origin = getSiteOrigin(Astro.site);
+const structuredData = [
+  buildOrganizationSchema(origin),
+  buildWebsiteSchema(origin),
+];
 ---
 
 <LibraryLayout
   title={PLATFORM_IDENTITY.brand}
-  description={`${PLATFORM_IDENTITY.brand} — ${PLATFORM_IDENTITY.tagline} ${PLATFORM_IDENTITY.description}`}
+  fullTitleOverride="GudangAnakIT — Perpustakaan IT Gratis Bahasa Indonesia"
+  description="Perpustakaan digital interaktif berbahasa Indonesia untuk belajar pemrograman C, memori, dan arsitektur komputer dari nol—gratis tanpa akun atau iklan."
   activeNav="home"
+  canonicalPath="/"
+  structuredData={structuredData}
 >
   <section class="home-intro">
     <h1 class="home-title">{PLATFORM_IDENTITY.brand}</h1>
@@ -30,7 +39,6 @@ const cChapters = getCurriculumForBook("c").map((c) => ({
       type="button"
       class="home-search-trigger"
       id="home-open-search"
-      aria-label="Cari materi di seluruh buku (Ctrl+K)"
     >
       <span class="home-search-left">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

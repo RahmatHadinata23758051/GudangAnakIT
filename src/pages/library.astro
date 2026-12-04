@@ -2,18 +2,29 @@
 import LibraryLayout from "@/layouts/LibraryLayout.astro";
 import BookCover from "@/components/library/BookCover.astro";
 import { getAllPublishedBooks, PLATFORM_IDENTITY } from "@/data/books";
+import { buildBreadcrumbSchema, buildCollectionPageSchema, getSiteOrigin } from "@/lib/seo";
 import { withBase } from "@/lib/urls";
 
 const books = getAllPublishedBooks();
 const categories = Array.from(new Set(books.map((b) => b.category)));
 const difficulties = Array.from(new Set(books.map((b) => b.difficulty)));
 const statuses = Array.from(new Set(books.map((b) => b.publicationStatus)));
+const origin = getSiteOrigin(Astro.site);
+const structuredData = [
+  buildCollectionPageSchema(origin, books, "/library/"),
+  buildBreadcrumbSchema(origin, [
+    { name: "Beranda", path: "/" },
+    { name: "Perpustakaan", path: "/library/" },
+  ]),
+];
 ---
 
 <LibraryLayout
-  title="Perpustakaan"
-  description={`Katalog buku & materi pembelajaran interaktif ${PLATFORM_IDENTITY.brand}.`}
+  title="Perpustakaan Buku Pemrograman & Sistem Bahasa Indonesia"
+  description={`Katalog buku teks dan panduan belajar pemrograman, memori, serta arsitektur komputer berbahasa Indonesia yang gratis di ${PLATFORM_IDENTITY.brand}.`}
   activeNav="library"
+  canonicalPath="/library/"
+  structuredData={structuredData}
 >
   <header class="lib-header">
     <h1 class="lib-title">Perpustakaan</h1>

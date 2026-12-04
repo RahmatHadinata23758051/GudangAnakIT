@@ -1,0 +1,208 @@
+---
+import LibraryLayout from "@/layouts/LibraryLayout.astro";
+import { BOOKS, PLATFORM_IDENTITY } from "@/data/books";
+import {
+  buildAboutPageSchema,
+  buildBreadcrumbSchema,
+  buildOrganizationSchema,
+  getSiteOrigin,
+  ISSUES_URL,
+  REPOSITORY_URL,
+} from "@/lib/seo";
+import { withBase } from "@/lib/urls";
+
+const origin = getSiteOrigin(Astro.site);
+const book = BOOKS.c;
+const structuredData = [
+  buildOrganizationSchema(origin),
+  buildAboutPageSchema(origin),
+  buildBreadcrumbSchema(origin, [
+    { name: "Beranda", path: "/" },
+    { name: "Tentang", path: "/about/" },
+  ]),
+];
+---
+
+<LibraryLayout
+  title="Tentang GudangAnakIT — Misi, Sumber & Metodologi Belajar"
+  fullTitleOverride="Tentang GudangAnakIT — Misi, Sumber & Metodologi Belajar"
+  description="Pelajari misi perpustakaan IT gratis GudangAnakIT, standar akurasi materi, atribusi sumber terbuka, lisensi, dan cara melaporkan kesalahan materi."
+  canonicalPath="/about/"
+  structuredData={structuredData}
+>
+  <article class="about-article">
+    <header class="about-header">
+      <h1 class="about-title">Tentang {PLATFORM_IDENTITY.brand}</h1>
+      <p class="about-lead">
+        {PLATFORM_IDENTITY.tagline} GudangAnakIT adalah perpustakaan buku teks teknis interaktif berbahasa
+        Indonesia yang dibangun dengan arsitektur web statis agar materi pemrograman dan ilmu komputer dapat
+        diakses secara terbuka—gratis tanpa akun, tanpa iklan, dan tanpa paywall.
+      </p>
+    </header>
+
+    <section class="about-section" aria-labelledby="tujuan-heading">
+      <h2 id="tujuan-heading">Tujuan &amp; Pendekatan Belajar</h2>
+      <p>
+        Banyak pemula di Indonesia kesulitan mempelajari pemrograman sistem seperti bahasa C karena istilah
+        seperti <code>pointer</code>, <em>memory address</em>, <code>stack</code>, <code>heap</code>,
+        dan <em>virtual memory</em> sering diajarkan langsung lewat sintaks tanpa menjelaskan apa yang terjadi
+        di memori dan CPU.
+      </p>
+      <p>
+        Setiap bab di GudangAnakIT disusun dengan pendekatan <strong>Predict → Observe → Explain</strong> dan
+        memisahkan <strong>Materi Inti</strong> (konsep bahasa dan standar ISO C yang runtut) dari
+        <strong>Pendamping Interaktif</strong> (simulator memori, diagram arsitektur SVG, pertanyaan pemantik,
+        serta praktikum lokal menggunakan GCC dan GDB di WSL Ubuntu).
+      </p>
+    </section>
+
+    <section class="about-section" aria-labelledby="kredibilitas-heading">
+      <h2 id="kredibilitas-heading">Tim Editorial, Referensi &amp; Transparansi</h2>
+      <dl class="about-facts">
+        <div class="about-fact-row">
+          <dt>Pengelola &amp; Editorial</dt>
+          <dd>
+            Proyek sumber terbuka dikelola oleh Rahmat Hadinata bersama Tim Editorial GudangAnakIT melalui
+            repositori{" "}
+            <a href={REPOSITORY_URL} target="_blank" rel="noreferrer">GitHub GudangAnakIT</a>.
+          </dd>
+        </div>
+        <div class="about-fact-row">
+          <dt>Rujukan Standar &amp; Platform</dt>
+          <dd>
+            Materi membedakan secara eksplisit antara jaminan standar ISO C (C99/C11/C17/C23),
+            <em>implementation-defined behavior</em>, <em>unspecified behavior</em>,
+            <em>undefined behavior</em>, serta perilaku spesifik arsitektur x86-64 Linux (System V ABI, GCC).
+            Alamat memori pada seluruh simulator diberi label sebagai alamat ilustratif.
+          </dd>
+        </div>
+        <div class="about-fact-row">
+          <dt>Sumber Kurikulum Buku C</dt>
+          <dd>
+            Narasi bahasa Indonesia pada buku{" "}
+            <a href={withBase(`/learn/${book.slug}/`)}>{book.title}</a> ditulis 100% orisinal mengikuti peta
+            topik dari{" "}
+            <a href={book.sourceUrl} target="_blank" rel="noreferrer">{book.originalTitle}</a>{" "}
+            (<span class="mono">{book.sourceVersion}</span>, commit{" "}
+            <code class="mono">{book.sourceCommit?.slice(0, 12)}</code>).
+          </dd>
+        </div>
+        <div class="about-fact-row">
+          <dt>Lisensi &amp; Kode Contoh</dt>
+          <dd>
+            {book.license.name}. {book.license.notes}
+          </dd>
+        </div>
+        <div class="about-fact-row">
+          <dt>Versi &amp; Pembaruan Terakhir</dt>
+          <dd class="mono">Buku C v{book.version} · Diperbarui {book.updatedAt}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section id="lapor-kesalahan" class="about-section" aria-labelledby="errata-heading">
+      <h2 id="errata-heading">Pelaporan Kesalahan Materi &amp; Kontribusi</h2>
+      <p>
+        Akurasi teknis adalah prioritas utama kami. Jika kamu menemukan kesalahan konsep, kode C yang tidak sesuai
+        standar, salah ketik, atau tautan yang rusak, silakan ajukan laporan langsung melalui{" "}
+        <a href={ISSUES_URL} target="_blank" rel="noreferrer">GitHub Issues GudangAnakIT</a>{" "}
+        dengan menyertakan nama bab dan deskripsi temuanmu.
+      </p>
+      <p>
+        Kamu juga bisa melihat status verifikasi seluruh 42 bab buku C di halaman{" "}
+        <a href={withBase("/learn/c/coverage/")}>Audit Cakupan Kurikulum</a> atau menjelajahi{" "}
+        <a href={withBase("/learn/c/glossary/")}>Glosarium Istilah Teknis</a>.
+      </p>
+    </section>
+  </article>
+</LibraryLayout>
+
+<style>
+  .about-article {
+    max-width: 68ch;
+  }
+
+  .about-header {
+    padding-bottom: 2rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .about-title {
+    margin: 0 0 0.75rem;
+    font-family: var(--font-display);
+    font-size: clamp(2.25rem, 1.85rem + 1.5vw, 3.1rem);
+    font-weight: 400;
+    line-height: 1.06;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  .about-lead {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: clamp(1.03rem, 0.99rem + 0.16vw, 1.125rem);
+    line-height: 1.75;
+  }
+
+  .about-section {
+    padding: 2rem 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .about-section:last-child {
+    border-bottom: none;
+  }
+
+  .about-section h2 {
+    margin: 0 0 0.9rem;
+    font-family: var(--font-sans);
+    font-size: 1.45rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .about-section p {
+    margin: 0 0 1rem;
+    color: var(--text-secondary);
+    font-size: 1.04rem;
+    line-height: 1.75;
+  }
+
+  .about-section p:last-child {
+    margin-bottom: 0;
+  }
+
+  .about-facts {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .about-fact-row {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 1rem;
+    align-items: baseline;
+  }
+
+  .about-fact-row dt {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .about-fact-row dd {
+    margin: 0;
+    font-size: 0.98rem;
+    line-height: 1.68;
+    color: var(--text-secondary);
+  }
+
+  @media (max-width: 640px) {
+    .about-fact-row {
+      grid-template-columns: 1fr;
+      gap: 0.25rem;
+    }
+  }
+</style>

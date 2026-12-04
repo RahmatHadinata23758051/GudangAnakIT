@@ -3,6 +3,7 @@ import TextbookLayout from "@/layouts/TextbookLayout.astro";
 import BookCover from "@/components/library/BookCover.astro";
 import { getAllPublishedBooks } from "@/data/books";
 import { getCurriculumForBook, PARTS_ORDER } from "@/data/curriculum";
+import { buildBookSchema, buildBreadcrumbSchema, getSiteOrigin, toAbsoluteUrl } from "@/lib/seo";
 import { withBase } from "@/lib/urls";
 
 export function getStaticPaths() {
@@ -22,13 +23,32 @@ const serializedChapters = chapters.map((c) => ({
   slug: c.slug,
   title: c.title,
 }));
+const origin = getSiteOrigin(Astro.site);
+const canonicalPath = `/learn/${book.slug}/`;
+const canonicalUrl = toAbsoluteUrl(origin, canonicalPath);
+const structuredData = [
+  buildBookSchema(origin, book, chapters.length, canonicalUrl),
+  buildBreadcrumbSchema(origin, [
+    { name: "Beranda", path: "/" },
+    { name: "Perpustakaan", path: "/library/" },
+    { name: book.title, path: canonicalPath },
+  ]),
+];
 ---
 
 <TextbookLayout
-  title={book.title}
-  description={book.subtitle}
+  title={book.seoTitle ?? `Belajar Bahasa C dari Nol — ${book.title}`}
+  fullTitleOverride={book.seoTitle ?? `Belajar Bahasa C dari Nol — ${book.title} | GudangAnakIT`}
+  description={book.seoDescription ?? book.description}
   bookId={book.id}
+  ogType="book"
+  canonicalPath={canonicalPath}
+  ogImage={book.cover.image ? withBase(book.cover.image) : undefined}
+  ogImageAlt={`Sampul buku ${book.title}`}
+  ogImageWidth={book.cover.image ? 1024 : 1200}
+  ogImageHeight={book.cover.image ? 1535 : 630}
   showReadingModeToggle={false}
+  structuredData={structuredData}
 >
   <article class="prose-editorial">
     <header class="book-hero">
@@ -170,6 +190,8 @@ const serializedChapters = chapters.map((c) => ({
             <a href={withBase(`/learn/${book.slug}/glossary/`)}>Glosarium Istilah Teknis</a>
             <span aria-hidden="true">·</span>
             <a href={withBase(`/learn/${book.slug}/coverage/`)}>Audit Cakupan Materi</a>
+            <span aria-hidden="true">·</span>
+            <a href={withBase("/about/")}>Tentang &amp; Pelaporan Kesalahan</a>
           </dd>
         </div>
       </dl>
