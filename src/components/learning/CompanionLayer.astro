@@ -11,9 +11,11 @@ export interface Props {
     | "walkthrough"
     | "review";
   collapsible?: boolean;
+  headingLevel?: 2 | 3;
 }
 
-const { title, kind = "intuition", collapsible = true } = Astro.props;
+const { title, kind = "intuition", collapsible = true, headingLevel } = Astro.props;
+const resolvedLevel = headingLevel ?? (!collapsible ? 2 : 3);
 
 const KIND_LABELS: Record<NonNullable<Props["kind"]>, string> = {
   intuition: "Pendamping · Intuisi & Fondasi",
@@ -39,7 +41,12 @@ const KIND_LABELS: Record<NonNullable<Props["kind"]>, string> = {
     </svg>
     <span>{KIND_LABELS[kind]}</span>
   </div>
-  {title && (
+  {title && resolvedLevel === 2 && (
+    <h2 class="layer-companion-title">
+      {title}
+    </h2>
+  )}
+  {title && resolvedLevel === 3 && (
     <h3 class="layer-companion-title">
       {title}
     </h3>

@@ -2,9 +2,12 @@
 export interface Props {
   sourceRef?: string;
   title?: string;
+  headingLevel?: 2 | 3;
 }
 
-const { sourceRef, title } = Astro.props;
+const { sourceRef, title, headingLevel } = Astro.props;
+const resolvedLevel =
+  headingLevel ?? (sourceRef?.endsWith("-s00") || sourceRef?.endsWith("-intro") ? 2 : 3);
 ---
 
 <section
@@ -21,7 +24,10 @@ const { sourceRef, title } = Astro.props;
       )}
     </div>
   )}
-  {title && (
+  {title && resolvedLevel === 2 && (
+    <h2 class="layer-textbook-title">{title}</h2>
+  )}
+  {title && resolvedLevel === 3 && (
     <h3 class="layer-textbook-title">{title}</h3>
   )}
   <div class="layer-textbook__body">

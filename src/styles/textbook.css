@@ -245,6 +245,12 @@ a:hover {
   font-size: inherit;
 }
 
+/* Ensure code comments meet WCAG AA >= 4.5:1 contrast on dark code surface */
+pre.astro-code span[style*="6A737D" i] {
+  color: #9da7b3 !important;
+  --shiki-dark: #9da7b3 !important;
+}
+
 /* Editorial Tables with Bounded Mobile Scroll */
 .table-scroll {
   width: 100%;

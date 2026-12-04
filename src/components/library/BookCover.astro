@@ -9,21 +9,32 @@ export interface Props {
 
 const { book, size = "md" } = Astro.props;
 const hasImage = Boolean(book.cover.image);
+const webpSrcSet =
+  book.cover.webpSmall && book.cover.webp
+    ? `${withBase(book.cover.webpSmall)} 512w, ${withBase(book.cover.webp)} 1024w`
+    : book.cover.webp
+      ? withBase(book.cover.webp)
+      : undefined;
 ---
 
 <div class={`book-cover book-cover--${size} ${hasImage ? "book-cover--image" : ""}`}>
   {hasImage ? (
     <picture class="book-cover-picture">
-      {book.cover.webp && (
-        <source srcset={withBase(book.cover.webp)} type="image/webp" />
+      {webpSrcSet && (
+        <source
+          srcset={webpSrcSet}
+          sizes={size === "md" ? "(max-width: 640px) 172px, 212px" : "(max-width: 640px) 150px, 184px"}
+          type="image/webp"
+        />
       )}
       <img
         src={withBase(book.cover.image!)}
-        alt={`Sampul buku ${book.title}`}
+        alt={`Sampul buku ${book.title} — ${book.subtitle}`}
         width="1024"
         height="1535"
         class="book-cover-img"
-        decoding="async"
+        decoding={size === "md" ? "sync" : "async"}
+        loading="eager"
         fetchpriority={size === "md" ? "high" : "auto"}
       />
     </picture>

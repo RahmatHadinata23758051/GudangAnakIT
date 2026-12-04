@@ -77,7 +77,7 @@ export const StepControllerBar: React.FC<StepControllerBarProps> = ({
             className="btn"
             onClick={onPrev}
             disabled={currentStep <= 0}
-            aria-label="Langkah sebelumnya"
+            aria-label="Mundur ke langkah sebelumnya"
           >
             <span aria-hidden="true">&#8592;</span>
             <span>Mundur</span>
@@ -87,7 +87,7 @@ export const StepControllerBar: React.FC<StepControllerBarProps> = ({
             className="btn btn--primary"
             onClick={onNext}
             disabled={currentStep >= totalSteps - 1}
-            aria-label="Langkah berikutnya"
+            aria-label="Maju ke langkah berikutnya"
           >
             <span>Maju</span>
             <span aria-hidden="true">&#8594;</span>
