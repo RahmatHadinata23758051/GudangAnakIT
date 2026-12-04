@@ -27,7 +27,7 @@ const categories = Array.from(new Set(GLOSSARY_TERMS.map((t) => t.category)));
   <article class="prose-editorial">
     <header class="page-folio-head">
       <div class="page-kicker">Referensi Istilah · {book.title}</div>
-      <h1 style="margin: 0 0 0.6rem; font-size: clamp(1.8rem, 3vw, 2.3rem);">
+      <h1 style="margin: 0 0 0.6rem; font-size: clamp(1.95rem, 1.6rem + 1.1vw, 2.4rem);">
         Glosarium Istilah Teknis
       </h1>
       <p style="margin: 0 0 1.2rem; color: var(--text-secondary);">
@@ -141,17 +141,19 @@ const categories = Array.from(new Set(GLOSSARY_TERMS.map((t) => t.category)));
 
   .glossary-filter-input {
     width: 100%;
+    min-height: 44px;
     padding: 0.6rem 0.85rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background-color: var(--bg-surface);
     color: var(--text-primary);
     font-family: var(--font-sans);
-    font-size: 0.94rem;
+    font-size: 1rem;
   }
 
-  .glossary-filter-input:focus {
-    outline: none;
+  .glossary-filter-input:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
     border-color: var(--accent-primary);
   }
 

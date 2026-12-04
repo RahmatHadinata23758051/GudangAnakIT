@@ -251,8 +251,11 @@ const prerequisites = (entry?.data.prerequisites ?? meta.prerequisites)
 
   .chapter-title {
     margin: 0 0 0.7rem;
-    font-size: clamp(1.85rem, 3.2vw, 2.38rem);
-    line-height: 1.16;
+    font-family: var(--font-display);
+    font-size: clamp(1.95rem, 1.6rem + 1.1vw, 2.4rem); /* 38.4px desktop */
+    font-weight: 400;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
     color: var(--text-primary);
   }
 
@@ -280,20 +283,31 @@ const prerequisites = (entry?.data.prerequisites ?? meta.prerequisites)
   .chapter-action-btn {
     display: inline-flex;
     align-items: center;
-    height: 32px;
-    padding: 0 0.7rem;
+    min-height: 36px;
+    padding: 0 0.75rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
-    background-color: transparent;
+    background-color: var(--bg-surface);
     color: var(--text-secondary);
     font-family: var(--font-sans);
-    font-size: 0.8rem;
+    font-size: 0.82rem;
     font-weight: 500;
     cursor: pointer;
     transition:
+      transform 120ms var(--ease-out),
       background-color var(--dur-fast) ease,
       border-color var(--dur-fast) ease,
       color var(--dur-fast) ease;
+  }
+
+  .chapter-action-btn:active {
+    transform: translateY(1px);
+  }
+
+  @media (max-width: 640px) {
+    .chapter-action-btn {
+      min-height: 44px;
+    }
   }
 
   .chapter-action-btn:hover {
