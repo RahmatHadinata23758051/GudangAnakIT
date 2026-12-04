@@ -1,18 +1,19 @@
 ---
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/400-italic.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-sans/700.css";
-import "@fontsource-variable/jetbrains-mono";
+import "@fontsource/anton/400.css";
+import "@fontsource/dm-sans/400.css";
+import "@fontsource/dm-sans/400-italic.css";
+import "@fontsource/dm-sans/500.css";
+import "@fontsource/dm-sans/600.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
 import "@/styles/textbook.css";
 import BaseHead from "@/components/layout/BaseHead.astro";
 import SiteHeader from "@/components/layout/SiteHeader.astro";
 import SidebarNav from "@/components/layout/SidebarNav.astro";
 import RightToc, { type HeadingItem } from "@/components/layout/RightToc.astro";
+import { AsciiFooter } from "@/components/layout/AsciiFooter";
 import { WakeGlyph } from "@/components/visualizers/WakeGlyph";
-import { ACTIVE_BOOK_ID, BOOKS, PLATFORM_IDENTITY } from "@/data/books";
-import { withBase } from "@/lib/urls";
+import { ACTIVE_BOOK_ID, BOOKS } from "@/data/books";
 
 export interface Props {
   title: string;
@@ -72,24 +73,17 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
       </div>
     </div>
 
-    <footer class="book-footer">
-      <div class="book-footer-inner">
-        <div class="book-footer-left">
-          <span class="book-footer-brand">{book.title} · {PLATFORM_IDENTITY.brand}</span>
-          <p class="book-footer-attr">
-            {book.license.attribution} Referensi:{" "}
-            <a href={book.sourceUrl} target="_blank" rel="noreferrer">{book.originalTitle}</a>{" "}
-            ({book.sourceVersion}).
-          </p>
-        </div>
-        <nav class="book-footer-links" aria-label="Navigasi Buku">
-          <a href={withBase("/")}>Beranda</a>
-          <a href={withBase("/library/")}>Perpustakaan</a>
-          <a href={withBase(`/learn/${book.slug}/glossary/`)}>Glosarium</a>
-          <a href={withBase(`/learn/${book.slug}/coverage/`)}>Audit Cakupan</a>
-        </nav>
-      </div>
-    </footer>
+    <div class="ascii-footer-shell--wide">
+      <AsciiFooter
+        client:load
+        bookTitle={book.title}
+        bookSlug={book.slug}
+        attribution={book.license.attribution}
+        sourceTitle={book.originalTitle}
+        sourceUrl={book.sourceUrl}
+        sourceVersion={book.sourceVersion}
+      />
+    </div>
 
     <script is:inline define:vars={{ activeBookId: book.id }}>
       (function () {
@@ -182,7 +176,6 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
           backdrop.addEventListener("click", closeDrawer);
         }
 
-        // Sync sidebar progress & bookmarks
         try {
           const p = loadBookProgress();
           if (p) {
@@ -211,7 +204,6 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
           }
         } catch (_) {}
 
-        // Reading progress bar on scroll
         if (progressBar) {
           var updateProgress = function () {
             var docH = document.documentElement.scrollHeight - window.innerHeight;
@@ -222,13 +214,12 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
           updateProgress();
         }
 
-        // Upgrade markdown <pre> specimens inside textbook prose
         try {
           document.querySelectorAll(".prose-editorial pre").forEach(function (pre) {
             if (pre.closest("astro-island") || pre.closest(".code-block-frame")) return;
             var codeEl = pre.querySelector("code");
             var langAttr = pre.getAttribute("data-language") || (codeEl && codeEl.className.match(/language-([a-z0-9_-]+)/i)?.[1]) || "c";
-            var label = langAttr.toUpperCase() === "PLAINTEXT" ? "TEKS" : langAttr.toUpperCase();
+            var label = langAttr.toLowerCase() === "plaintext" ? "teks" : langAttr.toLowerCase();
 
             var frame = document.createElement("div");
             frame.className = "code-block-frame";
@@ -259,6 +250,14 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
             frame.appendChild(header);
             frame.appendChild(pre);
           });
+
+          document.querySelectorAll(".prose-editorial table").forEach(function (tbl) {
+            if (tbl.closest("astro-island") || tbl.closest(".table-scroll")) return;
+            var wrap = document.createElement("div");
+            wrap.className = "table-scroll";
+            tbl.parentNode.insertBefore(wrap, tbl);
+            wrap.appendChild(tbl);
+          });
         } catch (_) {}
       })();
     </script>
@@ -272,7 +271,7 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
     z-index: 0;
     pointer-events: none;
     overflow: hidden;
-    opacity: 0.55;
+    opacity: 0.45;
   }
 
   .reading-progress-track {
@@ -296,12 +295,12 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
   .sidebar-backdrop {
     display: none;
     position: fixed;
-    top: var(--header-height);
+    top: 0;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 35;
-    background: rgba(12, 14, 18, 0.45);
+    background: rgba(15, 15, 14, 0.45);
   }
 
   .sidebar-backdrop.is-open {
@@ -313,7 +312,7 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
     z-index: 1;
     display: grid;
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--toc-width);
-    max-width: 1400px;
+    max-width: 1360px;
     margin: 0 auto;
     align-items: start;
   }
@@ -321,7 +320,7 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
   .shell-sidebar {
     position: sticky;
     top: var(--header-height);
-    height: calc(100vh - var(--header-height));
+    height: calc(100dvh - var(--header-height));
     overflow-y: auto;
     padding: 1.25rem 0.9rem 2.25rem;
     background-color: var(--bg-canvas);
@@ -329,7 +328,7 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
   }
 
   .shell-main {
-    padding: 2.5rem 2.75rem 4.5rem;
+    padding: 2.5rem 2.75rem 4rem;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -338,65 +337,15 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
 
   .shell-main > :global(*) {
     width: 100%;
-    max-width: 760px;
+    max-width: 720px;
   }
 
   .shell-toc {
     position: sticky;
     top: var(--header-height);
-    max-height: calc(100vh - var(--header-height));
+    max-height: calc(100dvh - var(--header-height));
     overflow-y: auto;
     padding: 2.25rem 1rem;
-  }
-
-  .book-footer {
-    position: relative;
-    z-index: 1;
-    background-color: var(--bg-surface);
-    border-top: 1px solid var(--border-subtle);
-    padding: 1.75rem 1.5rem;
-  }
-
-  .book-footer-inner {
-    max-width: 1120px;
-    margin: 0 auto;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem 2rem;
-    font-size: 0.88rem;
-    color: var(--text-muted);
-  }
-
-  .book-footer-left {
-    max-width: 66ch;
-  }
-
-  .book-footer-brand {
-    font-size: 0.94rem;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .book-footer-attr {
-    margin: 0.3rem 0 0;
-    line-height: 1.55;
-  }
-
-  .book-footer-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1.15rem;
-  }
-
-  .book-footer-links a {
-    color: var(--text-muted);
-    text-decoration: none;
-  }
-
-  .book-footer-links a:hover {
-    color: var(--text-primary);
   }
 
   @media (max-width: 1200px) {
@@ -415,10 +364,13 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
     .shell-sidebar {
       display: none;
       position: fixed;
-      top: var(--header-height);
+      top: 0;
+      bottom: 0;
+      height: 100dvh;
       left: 0;
       width: min(300px, 86vw);
       z-index: 50;
+      padding-top: 1.5rem;
       background-color: var(--bg-surface);
       box-shadow: var(--shadow-lg);
     }
@@ -426,7 +378,7 @@ const book = BOOKS[bookId] ?? BOOKS[ACTIVE_BOOK_ID];
       display: block;
     }
     .shell-main {
-      padding: 1.75rem 1.1rem 3.25rem;
+      padding: 1.75rem 1.1rem 3rem;
     }
   }
 </style>
